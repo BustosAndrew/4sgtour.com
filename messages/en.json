@@ -50,7 +50,11 @@
     "golfClubDeliveryService": "Golf Club Delivery Service",
     "golfClubDeliveryDescription": "Ship Sticks makes it easier than ever to transport your golf clubs to your destination, allowing you to enjoy a hassle-free travel experience anywhere in the world.",
     "deliveryRequest": "Delivery Request",
-    "ourPartners": "Our Partners"
+    "ourPartners": "Our Partners",
+    "proRecommendedLink": "Golf Tours Recommended by Pro Golfer Na Yeon Choi",
+    "proRecommendedEyebrow": "Pro's Picks",
+    "proRecommendedDescription": "From the fairways of Europe to the Americas — golf tours hand-picked by LPGA champion Na Yeon Choi.",
+    "proRecommendedCta": "Explore the Tours"
   },
   "stats": {
     "yearsExpertiseLine1": "YEARS OF GOLF",
@@ -866,5 +870,20 @@
     "errorPriceChanged": "The price has changed. Please go back and review your booking.",
     "errorNotAvailable": "This payment is no longer available. Please refresh the page.",
     "errorFailed": "Something went wrong and nothing was charged. Please try again."
+  },
+  "proRecommended": {
+    "title": "Golf Tours Recommended by Pro Golfer Na Yeon Choi",
+    "subtitle": "Hand-picked golf journeys in Europe and the Americas, chosen by LPGA champion Na Yeon Choi.",
+    "aboutHeading": "A Message from Na Yeon Choi",
+    "aboutBody": "Placeholder — an introduction from Na Yeon Choi about why she recommends these courses and tours will appear here.",
+    "europe": "Europe",
+    "americas": "Americas",
+    "categoryDescription": "Recommended tours in this region will be listed here soon.",
+    "comingSoon": "Coming Soon",
+    "placeholderTitle": "Recommended Package",
+    "placeholderLocation": "Destination to be announced",
+    "viewDetails": "View Details",
+    "contactCta": "Interested in a recommended tour? Contact us and we will help plan your trip.",
+    "contactUs": "Contact Us"
   }
 }

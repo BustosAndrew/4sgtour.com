@@ -50,7 +50,11 @@
     "golfClubDeliveryService": "Golfschläger-Lieferservice",
     "golfClubDeliveryDescription": "Ship Sticks macht es einfacher als je zuvor, Ihre Golfschläger an Ihr Ziel zu transportieren, sodass Sie überall auf der Welt ein stressfreies Reiseerlebnis genießen können.",
     "deliveryRequest": "Lieferanfrage",
-    "ourPartners": "Unsere Partner"
+    "ourPartners": "Unsere Partner",
+    "proRecommendedLink": "Golfreisen empfohlen von Profigolferin Na Yeon Choi",
+    "proRecommendedEyebrow": "Empfehlung vom Profi",
+    "proRecommendedDescription": "Von den Fairways Europas bis nach Amerika — Golfreisen, persönlich ausgewählt von LPGA-Siegerin Na Yeon Choi.",
+    "proRecommendedCta": "Reisen entdecken"
   },
   "stats": {
     "yearsExpertiseLine1": "JAHRE GOLF-",
@@ -866,5 +870,20 @@
     "errorPriceChanged": "Der Preis hat sich geändert. Bitte gehen Sie zurück und prüfen Sie Ihre Buchung.",
     "errorNotAvailable": "Diese Zahlung ist nicht mehr verfügbar. Bitte laden Sie die Seite neu.",
     "errorFailed": "Etwas ist schiefgelaufen, es wurde nichts belastet. Bitte versuchen Sie es erneut."
+  },
+  "proRecommended": {
+    "title": "Golfreisen empfohlen von Profigolferin Na Yeon Choi",
+    "subtitle": "Ausgewählte Golfreisen in Europa und Amerika, persönlich zusammengestellt von LPGA-Siegerin Na Yeon Choi.",
+    "aboutHeading": "Eine Nachricht von Na Yeon Choi",
+    "aboutBody": "Platzhalter — hier erscheint eine Einführung von Na Yeon Choi, warum sie diese Plätze und Reisen empfiehlt.",
+    "europe": "Europa",
+    "americas": "Amerika",
+    "categoryDescription": "Empfohlene Reisen in dieser Region werden hier in Kürze vorgestellt.",
+    "comingSoon": "Demnächst",
+    "placeholderTitle": "Empfohlenes Paket",
+    "placeholderLocation": "Reiseziel folgt",
+    "viewDetails": "Details ansehen",
+    "contactCta": "Interesse an einer empfohlenen Reise? Kontaktieren Sie uns, wir helfen Ihnen bei der Planung.",
+    "contactUs": "Kontakt"
   }
 }

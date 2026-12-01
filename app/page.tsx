@@ -8,6 +8,7 @@ import { TigerBooking } from '@/components/tiger-booking'
 import Link from 'next/link'
 import Image from 'next/image'
 import { ChevronRight } from 'lucide-react'
+import { CtaChevron } from '@/components/cta-chevron'
 import { getServerTranslations, getServerLocale } from '@/lib/i18n/server'
 import { createClient } from '@/lib/supabase/server'
 import { getLocalizedField } from '@/lib/i18n/get-localized-field'
@@ -15,6 +16,7 @@ import { getLocalizedField } from '@/lib/i18n/get-localized-field'
 export default async function HomePage() {
   const t = await getServerTranslations('home')
   const tStats = await getServerTranslations('stats')
+  const tPro = await getServerTranslations('proRecommended')
   const locale = await getServerLocale()
   const supabase = await createClient()
 
@@ -91,18 +93,79 @@ export default async function HomePage() {
       <main>
         <HeroCarousel />
 
-        {/* Setting a New Standard Section */}
+        {/* Pro-recommended tours banner (links to /pro-recommended) */}
+        <section className="relative overflow-hidden bg-[#22333b]">
+          <Image
+            src="/images/na2.jpg"
+            alt=""
+            fill
+            className="object-cover"
+            sizes="100vw"
+          />
+          {/* Dark wash on the text side so the copy stays readable */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#22333b] via-[#22333b]/85 to-[#22333b]/20" />
+
+          <div className="container relative z-10 py-20 md:py-28 lg:py-32">
+            {/* Inset gold frame */}
+            <div className="pointer-events-none absolute inset-4 md:inset-8 border border-[#c9b48a]/40" />
+
+            <div className="relative max-w-2xl px-2 md:px-8">
+              <p
+                className="flex items-center gap-3 text-[#c9b48a] uppercase tracking-[0.25em] text-xs md:text-sm font-semibold mb-5"
+                style={{ fontFamily: 'var(--font-body)' }}
+              >
+                <span className="h-px w-10 bg-[#c9b48a]" />
+                {t('proRecommendedEyebrow')}
+              </p>
+
+              <h2
+                className="text-4xl md:text-5xl lg:text-6xl text-white leading-tight mb-6"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                <Link
+                  href="/pro-recommended"
+                  className="hover:text-[#e8dcc0] transition-colors"
+                >
+                  {t('proRecommendedLink')}
+                </Link>
+              </h2>
+
+              <p
+                className="text-white/85 text-base md:text-lg leading-relaxed mb-8"
+                style={{ fontFamily: 'var(--font-body)' }}
+              >
+                {t('proRecommendedDescription')}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 mb-10">
+                {(['europe', 'americas'] as const).map((category) => (
+                  <Link
+                    key={category}
+                    href={`/pro-recommended#${category}`}
+                    className="border border-white/50 text-white px-4 py-1.5 uppercase tracking-[0.15em] text-xs font-semibold hover:bg-white hover:text-[#22333b] transition-colors"
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
+                    {tPro(category)}
+                  </Link>
+                ))}
+              </div>
+
+              <Link
+                href="/pro-recommended"
+                className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-8 py-3.5 uppercase tracking-[0.15em] text-sm font-semibold transition-colors"
+                style={{ fontFamily: 'var(--font-body)' }}
+              >
+                {t('proRecommendedCta')}
+                <CtaChevron className="ml-2" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* Destinations */}
         <section className="bg-[#fffff8] py-16 md:py-24 overflow-hidden">
           <div className="container">
             <div className="mb-12 text-center">
-              <h2
-                className="text-3xl md:text-4xl lg:text-5xl text-[#735c38] mb-6"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                {t('settingStandard')}
-                <br />
-                {t('forOverseas')}
-              </h2>
               <p
                 className="text-[#735c38] leading-relaxed mb-8"
                 style={{ fontFamily: 'var(--font-body)' }}

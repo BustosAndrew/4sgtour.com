@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { CtaChevron } from '@/components/cta-chevron'
 import { useTranslations } from '@/lib/i18n/provider'
 
 const heroImages = [
@@ -77,10 +78,11 @@ export function HeroCarousel() {
             </p>
             <Link
               href="/destinations"
-              className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-6 sm:px-8 py-2.5 sm:py-3 text-xs sm:text-sm uppercase tracking-[0.15em] transition-colors"
+              className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-6 sm:px-8 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold uppercase tracking-[0.15em] transition-colors"
               style={{ fontFamily: "'sweet-sans-pro', sans-serif" }}
             >
-              {t('cta')} &gt;
+              {t('cta')}
+              <CtaChevron className="ml-1.5" />
             </Link>
           </div>
         </div>
@@ -139,10 +141,11 @@ export function HeroCarousel() {
           {/* CTA Button */}
           <Link
             href="/destinations"
-            className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-6 sm:px-8 py-2.5 sm:py-3 text-xs sm:text-sm uppercase tracking-[0.15em] transition-colors"
+            className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-6 sm:px-8 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold uppercase tracking-[0.15em] transition-colors"
             style={{ fontFamily: "'sweet-sans-pro', sans-serif" }}
           >
-            {t('cta')} &gt;
+            {t('cta')}
+            <CtaChevron className="ml-1.5" />
           </Link>
         </div>
       </div>
