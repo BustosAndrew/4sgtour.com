@@ -162,10 +162,18 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Destinations */}
+        {/* Setting a New Standard Section */}
         <section className="bg-[#fffff8] py-16 md:py-24 overflow-hidden">
           <div className="container">
             <div className="mb-12 text-center">
+              <h2
+                className="text-3xl md:text-4xl lg:text-5xl text-[#735c38] mb-6"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                {t('settingStandard')}
+                <br />
+                {t('forOverseas')}
+              </h2>
               <p
                 className="text-[#735c38] leading-relaxed mb-8"
                 style={{ fontFamily: 'var(--font-body)' }}
