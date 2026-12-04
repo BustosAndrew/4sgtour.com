@@ -94,69 +94,75 @@ export default async function HomePage() {
         <HeroCarousel />
 
         {/* Pro-recommended tours banner (links to /pro-recommended) */}
-        <section className="relative overflow-hidden bg-[#22333b]">
-          <Image
-            src="/images/na2.jpg"
-            alt=""
-            fill
-            className="object-cover"
-            sizes="100vw"
-          />
-          {/* Dark wash on the text side so the copy stays readable */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#22333b] via-[#22333b]/85 to-[#22333b]/20" />
+        <section className="bg-white py-16 md:py-24 border-b border-[#735c38]/15">
+          <div className="container">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+              {/* Copy */}
+              <div>
+                <p
+                  className="flex items-center gap-3 text-[#735c38] uppercase tracking-[0.25em] text-xs md:text-sm font-semibold mb-5"
+                  style={{ fontFamily: 'var(--font-body)' }}
+                >
+                  <span className="h-px w-10 bg-[#735c38]" />
+                  {t('proRecommendedEyebrow')}
+                </p>
 
-          <div className="container relative z-10 py-20 md:py-28 lg:py-32">
-            {/* Inset gold frame */}
-            <div className="pointer-events-none absolute inset-4 md:inset-8 border border-[#c9b48a]/40" />
+                <h2
+                  className="text-4xl md:text-5xl lg:text-6xl text-[#22333b] leading-tight mb-6"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  <Link
+                    href="/pro-recommended"
+                    className="hover:text-[#735c38] transition-colors"
+                  >
+                    {t('proRecommendedLink')}
+                  </Link>
+                </h2>
 
-            <div className="relative max-w-2xl px-2 md:px-8">
-              <p
-                className="flex items-center gap-3 text-[#c9b48a] uppercase tracking-[0.25em] text-xs md:text-sm font-semibold mb-5"
-                style={{ fontFamily: 'var(--font-body)' }}
-              >
-                <span className="h-px w-10 bg-[#c9b48a]" />
-                {t('proRecommendedEyebrow')}
-              </p>
+                <p
+                  className="text-[#735c38] text-base md:text-lg leading-relaxed mb-8"
+                  style={{ fontFamily: 'var(--font-body)' }}
+                >
+                  {t('proRecommendedDescription')}
+                </p>
 
-              <h2
-                className="text-4xl md:text-5xl lg:text-6xl text-white leading-tight mb-6"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
+                <div className="flex flex-wrap items-center gap-3 mb-10">
+                  {(['europe', 'americas'] as const).map((category) => (
+                    <Link
+                      key={category}
+                      href={`/pro-recommended#${category}`}
+                      className="border border-[#22333b]/40 text-[#22333b] px-4 py-1.5 uppercase tracking-[0.15em] text-xs font-semibold hover:bg-[#22333b] hover:text-white transition-colors"
+                      style={{ fontFamily: 'var(--font-body)' }}
+                    >
+                      {tPro(category)}
+                    </Link>
+                  ))}
+                </div>
+
                 <Link
                   href="/pro-recommended"
-                  className="hover:text-[#e8dcc0] transition-colors"
+                  className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-8 py-3.5 uppercase tracking-[0.15em] text-sm font-semibold transition-colors"
+                  style={{ fontFamily: 'var(--font-body)' }}
                 >
-                  {t('proRecommendedLink')}
+                  {t('proRecommendedCta')}
+                  <CtaChevron className="ml-2" />
                 </Link>
-              </h2>
-
-              <p
-                className="text-white/85 text-base md:text-lg leading-relaxed mb-8"
-                style={{ fontFamily: 'var(--font-body)' }}
-              >
-                {t('proRecommendedDescription')}
-              </p>
-
-              <div className="flex flex-wrap items-center gap-3 mb-10">
-                {(['europe', 'americas'] as const).map((category) => (
-                  <Link
-                    key={category}
-                    href={`/pro-recommended#${category}`}
-                    className="border border-white/50 text-white px-4 py-1.5 uppercase tracking-[0.15em] text-xs font-semibold hover:bg-white hover:text-[#22333b] transition-colors"
-                    style={{ fontFamily: 'var(--font-body)' }}
-                  >
-                    {tPro(category)}
-                  </Link>
-                ))}
               </div>
 
+              {/* Image */}
               <Link
                 href="/pro-recommended"
-                className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-8 py-3.5 uppercase tracking-[0.15em] text-sm font-semibold transition-colors"
-                style={{ fontFamily: 'var(--font-body)' }}
+                className="group relative block aspect-[4/3] overflow-hidden"
+                aria-hidden="true"
+                tabIndex={-1}
               >
-                {t('proRecommendedCta')}
-                <CtaChevron className="ml-2" />
+                <Image
+                  src="/images/na2.jpg"
+                  alt=""
+                  fill
+                  className="object-cover transition-transform duration-700 group-hover:scale-105"
+                  sizes="(min-width: 1024px) 50vw, 100vw"
+                />
               </Link>
             </div>
           </div>

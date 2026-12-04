@@ -1,8 +1,10 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
+import { ArrowDown, Flag } from 'lucide-react'
 import { SiteHeaderWrapper } from '@/components/site-header-wrapper'
 import { SiteFooter } from '@/components/site-footer'
+import { CtaChevron } from '@/components/cta-chevron'
 import { getServerTranslations } from '@/lib/i18n/server'
 
 // Skeleton page for "Golf Tours Recommended by Pro Golfer Na Yeon Choi".
@@ -17,18 +19,21 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 }
 
-type Category = 'europe' | 'americas'
+// The two categories admins will upload packages under. The images are
+// existing site photos standing in until each region has its own.
+const REGIONS = [
+  { key: 'europe', image: '/images/europ.png' },
+  { key: 'americas', image: '/images/na4.png' },
+] as const
 
-const CATEGORIES: Category[] = ['europe', 'americas']
-
-// Placeholder cards — same rough shape the real packages will have.
+// Placeholder cards per region until real packages exist.
 const PLACEHOLDER_COUNT = 3
 
 export default async function ProRecommendedPage() {
   const t = await getServerTranslations('proRecommended')
 
   return (
-    <div className="min-h-screen bg-[#fffff8]">
+    <div className="min-h-screen bg-white">
       <SiteHeaderWrapper />
 
       {/* Hero */}
@@ -58,144 +63,211 @@ export default async function ProRecommendedPage() {
         </div>
       </section>
 
-      <main>
-        {/* About / message from the pro */}
+      <main className="bg-white">
+        {/* Message from the pro */}
         <section className="py-16 md:py-24">
           <div className="container">
-            <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-10 items-center max-w-5xl mx-auto">
-              <div className="relative aspect-[3/4] w-full max-w-[280px] mx-auto bg-[#22333b]/10 overflow-hidden">
-                <Image
-                  src="/placeholder-user.jpg"
-                  alt="Na Yeon Choi"
-                  fill
-                  className="object-cover"
-                  sizes="280px"
-                />
+            <div className="grid grid-cols-1 lg:grid-cols-[5fr_7fr] gap-10 lg:gap-20 items-center">
+              {/* Portrait slot — swap for the real photo */}
+              <div className="relative aspect-[4/5] w-full max-w-sm mx-auto lg:max-w-none bg-[#f4f1e6]">
+                <div className="absolute inset-4 border border-[#735c38]/25 flex items-center justify-center">
+                  <span
+                    className="text-[#735c38]/70 text-xs font-semibold uppercase tracking-[0.25em]"
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
+                    {t('photoComingSoon')}
+                  </span>
+                </div>
               </div>
-              <div className="text-center md:text-left">
+
+              <div>
+                <p
+                  className="flex items-center gap-3 text-[#735c38] uppercase tracking-[0.25em] text-xs md:text-sm font-semibold mb-5"
+                  style={{ fontFamily: 'var(--font-body)' }}
+                >
+                  <span className="h-px w-10 bg-[#735c38]" />
+                  {t('eyebrow')}
+                </p>
                 <h2
-                  className="text-3xl md:text-4xl text-[#735c38] mb-6"
+                  className="text-3xl md:text-4xl lg:text-5xl text-[#22333b] leading-tight mb-8"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
                   {t('aboutHeading')}
                 </h2>
-                <div className="w-12 h-0.5 bg-[#735c38] mb-6 mx-auto md:mx-0" />
-                <p
-                  className="text-[#735c38] leading-relaxed"
-                  style={{ fontFamily: 'var(--font-body)' }}
+                <blockquote
+                  className="border-l-2 border-[#735c38] pl-6 text-xl md:text-2xl italic text-[#735c38] leading-relaxed"
+                  style={{ fontFamily: 'var(--font-display)' }}
                 >
                   {t('aboutBody')}
-                </p>
+                </blockquote>
+                <div className="mt-8 pl-6">
+                  <p
+                    className="text-2xl text-[#22333b]"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {t('signatureName')}
+                  </p>
+                  <p
+                    className="mt-1 text-[#735c38] text-xs font-semibold uppercase tracking-[0.2em]"
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
+                    {t('signatureRole')}
+                  </p>
+                </div>
               </div>
             </div>
-
-            {/* Category jump links */}
-            <nav className="mt-16 flex justify-center gap-4">
-              {CATEGORIES.map((category) => (
-                <a
-                  key={category}
-                  href={`#${category}`}
-                  className="border border-[#22333b] px-6 py-2 text-[#22333b] font-semibold uppercase tracking-wider text-sm hover:bg-[#22333b] hover:text-white transition-colors"
-                  style={{ fontFamily: 'var(--font-body)' }}
-                >
-                  {t(category)}
-                </a>
-              ))}
-            </nav>
           </div>
         </section>
 
-        {/* Category sections */}
-        {CATEGORIES.map((category, i) => (
-          <section
-            key={category}
-            id={category}
-            className={`py-16 md:py-20 scroll-mt-20 ${
-              i % 2 === 0 ? 'bg-white' : 'bg-[#fffff8]'
-            }`}
-          >
-            <div className="container">
-              <div className="flex items-center justify-between mb-4">
-                <h2
-                  className="text-3xl md:text-4xl lg:text-5xl text-[#735c38]"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  {t(category)}
-                </h2>
-                <div className="w-1/3 h-0.5 bg-[#735c38] hidden lg:block" />
-              </div>
-              <p
-                className="text-[#735c38]/80 mb-10"
-                style={{ fontFamily: 'var(--font-body)' }}
+        {/* Region index — jumps to each chapter */}
+        <nav
+          aria-label={t('jumpTo')}
+          className="border-y border-[#735c38]/20 bg-[#fffff8]"
+        >
+          <div className="container grid grid-cols-1 sm:grid-cols-2 sm:divide-x divide-y sm:divide-y-0 divide-[#735c38]/20">
+            {REGIONS.map((region, i) => (
+              <a
+                key={region.key}
+                href={`#${region.key}`}
+                className="group flex items-center justify-between gap-6 px-2 sm:px-8 py-7 md:py-9 text-[#22333b] hover:text-[#735c38] transition-colors"
               >
-                {t('categoryDescription')}
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {Array.from({ length: PLACEHOLDER_COUNT }).map((_, n) => (
-                  <article
-                    key={n}
-                    className="bg-white border border-[#22333b]/10 shadow-sm flex flex-col"
+                <span className="flex items-baseline gap-4">
+                  <span
+                    className="text-sm font-semibold tracking-[0.2em] text-[#735c38]"
+                    style={{ fontFamily: 'var(--font-body)' }}
                   >
-                    <div className="relative aspect-[4/3] bg-[#22333b]/5">
-                      <Image
-                        src="/placeholder.jpg"
-                        alt=""
-                        fill
-                        className="object-cover opacity-60"
-                        sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-                      />
-                      <span
-                        className="absolute top-3 left-3 bg-[#22333b] text-white text-xs font-semibold uppercase tracking-wider px-3 py-1"
-                        style={{ fontFamily: 'var(--font-body)' }}
-                      >
-                        {t('comingSoon')}
-                      </span>
-                    </div>
-                    <div className="p-5 flex flex-col gap-2 flex-1">
-                      <h3
-                        className="text-xl text-[#22333b]"
-                        style={{ fontFamily: 'var(--font-display)' }}
-                      >
-                        {t('placeholderTitle')}
-                      </h3>
-                      <p
-                        className="text-sm text-[#735c38]"
-                        style={{ fontFamily: 'var(--font-body)' }}
-                      >
-                        {t('placeholderLocation')}
-                      </p>
-                      <div className="mt-auto pt-4">
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+                  <span
+                    className="text-2xl md:text-3xl"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {t(region.key)}
+                  </span>
+                </span>
+                <ArrowDown
+                  aria-hidden="true"
+                  className="h-5 w-5 shrink-0 transition-transform group-hover:translate-y-1"
+                />
+              </a>
+            ))}
+          </div>
+        </nav>
+
+        {/* Region chapters */}
+        {REGIONS.map((region, i) => {
+          const flip = i % 2 === 1
+          return (
+            <section
+              key={region.key}
+              id={region.key}
+              className="py-16 md:py-24 scroll-mt-20"
+            >
+              <div className="container">
+                {/* Image band, with the title card overlapping its lower edge */}
+                <div className="relative h-56 sm:h-72 lg:h-96 overflow-hidden">
+                  <Image
+                    src={region.image}
+                    alt=""
+                    fill
+                    className="object-cover"
+                    sizes="(min-width: 1280px) 1280px, 100vw"
+                  />
+                </div>
+                <div
+                  className={`relative -mt-12 md:-mt-20 mx-4 md:mx-10 max-w-xl bg-white border border-[#735c38]/15 p-6 md:p-10 ${
+                    flip ? 'md:ml-auto' : ''
+                  }`}
+                >
+                  <p
+                    className="text-sm font-semibold tracking-[0.2em] text-[#735c38] mb-3"
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
+                    {String(i + 1).padStart(2, '0')}
+                  </p>
+                  <h2
+                    className="text-3xl md:text-4xl lg:text-5xl text-[#22333b] mb-4"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    {t(region.key)}
+                  </h2>
+                  <p
+                    className="text-[#735c38] leading-relaxed"
+                    style={{ fontFamily: 'var(--font-body)' }}
+                  >
+                    {t('categoryDescription')}
+                  </p>
+                </div>
+
+                {/* Package cards (placeholders) */}
+                <div className="mt-12 md:mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+                  {Array.from({ length: PLACEHOLDER_COUNT }).map((_, n) => (
+                    <article
+                      key={n}
+                      className="flex flex-col border border-[#735c38]/15 bg-white"
+                    >
+                      <div className="relative aspect-[4/3] bg-[#f4f1e6] flex items-center justify-center">
+                        <Flag
+                          aria-hidden="true"
+                          strokeWidth={1}
+                          className="h-10 w-10 text-[#735c38]/40"
+                        />
                         <span
-                          className="inline-block text-[#22333b]/40 font-semibold uppercase tracking-wider text-sm cursor-not-allowed"
+                          className="absolute top-4 left-4 bg-white text-[#735c38] text-[11px] font-semibold uppercase tracking-[0.2em] px-3 py-1.5"
                           style={{ fontFamily: 'var(--font-body)' }}
                         >
-                          {t('viewDetails')} &gt;
+                          {t('comingSoon')}
                         </span>
                       </div>
-                    </div>
-                  </article>
-                ))}
+                      <div className="p-6 flex flex-col flex-1">
+                        <p
+                          className="text-[#735c38] text-xs font-semibold uppercase tracking-[0.2em] mb-2"
+                          style={{ fontFamily: 'var(--font-body)' }}
+                        >
+                          {t('placeholderLocation')}
+                        </p>
+                        <h3
+                          className="text-2xl text-[#22333b]"
+                          style={{ fontFamily: 'var(--font-display)' }}
+                        >
+                          {t('placeholderTitle')}
+                        </h3>
+                        <div className="mt-auto pt-6">
+                          <div className="border-t border-[#735c38]/15 pt-4">
+                            <span
+                              className="text-[#22333b]/40 text-sm font-semibold uppercase tracking-[0.15em]"
+                              style={{ fontFamily: 'var(--font-body)' }}
+                            >
+                              {t('viewDetails')}
+                              <CtaChevron className="ml-1.5" />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
               </div>
-            </div>
-          </section>
-        ))}
+            </section>
+          )
+        })}
 
-        {/* Contact CTA */}
-        <section className="py-16 md:py-20 bg-[#22333b]">
-          <div className="container text-center max-w-2xl mx-auto">
+        {/* Contact */}
+        <section className="border-t border-[#735c38]/20 bg-[#fffff8] py-16 md:py-24">
+          <div className="container text-center">
             <p
-              className="text-white leading-relaxed mb-8"
-              style={{ fontFamily: 'var(--font-body)' }}
+              className="max-w-2xl mx-auto text-2xl md:text-3xl text-[#22333b] leading-snug mb-10"
+              style={{ fontFamily: 'var(--font-display)' }}
             >
               {t('contactCta')}
             </p>
             <Link
               href="/contact"
-              className="inline-flex items-center justify-center border border-white px-8 py-3 text-white font-semibold uppercase tracking-wider text-sm hover:bg-white hover:text-[#22333b] transition-colors"
+              className="inline-block bg-[#735c38] hover:bg-[#5d4a2d] text-white px-8 py-3.5 uppercase tracking-[0.15em] text-sm font-semibold transition-colors"
               style={{ fontFamily: 'var(--font-body)' }}
             >
               {t('contactUs')}
+              <CtaChevron className="ml-2" />
             </Link>
           </div>
         </section>
