@@ -13,6 +13,16 @@ import { getServerTranslations, getServerLocale } from '@/lib/i18n/server'
 import { createClient } from '@/lib/supabase/server'
 import { getLocalizedField } from '@/lib/i18n/get-localized-field'
 
+// Homepage videos live in Vercel Blob, not the repo (they were ~250 MB).
+// Each has a poster image: mobile browsers don't download any video data
+// before play, so without one the player shows an empty box.
+const HOME_VIDEOS_URL =
+  'https://93cn3sisackjeqxo.public.blob.vercel-storage.com/home-videos'
+const homeVideo = (name: string) => ({
+  src: `${HOME_VIDEOS_URL}/${name}.mp4`,
+  poster: `${HOME_VIDEOS_URL}/${name}-poster.jpg`,
+})
+
 export default async function HomePage() {
   const t = await getServerTranslations('home')
   const tStats = await getServerTranslations('stats')
@@ -321,9 +331,15 @@ export default async function HomePage() {
             </div>
 
             {/* Single large video */}
-            <div className="aspect-video relative overflow-hidden mt-6">
-              <video className="w-full h-full object-cover" controls>
-                <source src="/videos/vid1.mp4" type="video/mp4" />
+            <div className="aspect-video relative overflow-hidden mt-6 bg-black">
+              <video
+                className="w-full h-full object-cover"
+                controls
+                playsInline
+                preload="metadata"
+                poster={homeVideo('vid1').poster}
+              >
+                <source src={homeVideo('vid1').src} type="video/mp4" />
                 Your browser does not support the video tag.
               </video>
             </div>
@@ -347,29 +363,26 @@ export default async function HomePage() {
 
             {/* Three videos in a row */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mt-12">
-              {/* Video 1 */}
-              <div className="aspect-video relative overflow-hidden bg-black rounded-sm">
-                <video className="w-full h-full object-cover" controls>
-                  <source src="/videos/vid2.mp4" type="video/mp4" />
-                  Your browser does not support the video tag.
-                </video>
-              </div>
-
-              {/* Video 2 */}
-              <div className="aspect-video relative overflow-hidden bg-black rounded-sm">
-                <video className="w-full h-full object-cover" controls>
-                  <source src="/videos/vid3.mp4" type="video/mp4" />
-                  Your browser does not support the video tag.
-                </video>
-              </div>
-
-              {/* Video 3 */}
-              <div className="aspect-video relative overflow-hidden bg-black rounded-sm">
-                <video className="w-full h-full object-cover" controls>
-                  <source src="/videos/vid4.mp4" type="video/mp4" />
-                  Your browser does not support the video tag.
-                </video>
-              </div>
+              {['vid2', 'vid3', 'vid4'].map((name) => {
+                const video = homeVideo(name)
+                return (
+                  <div
+                    key={name}
+                    className="aspect-video relative overflow-hidden bg-black rounded-sm"
+                  >
+                    <video
+                      className="w-full h-full object-cover"
+                      controls
+                      playsInline
+                      preload="metadata"
+                      poster={video.poster}
+                    >
+                      <source src={video.src} type="video/mp4" />
+                      Your browser does not support the video tag.
+                    </video>
+                  </div>
+                )
+              })}
             </div>
           </div>
         </section>

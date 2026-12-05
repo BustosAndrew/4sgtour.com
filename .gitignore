@@ -27,3 +27,8 @@ yarn-error.log*
 next-env.d.ts
 
 .DS_Store
+# Homepage videos live in Vercel Blob (see app/page.tsx), not the repo
+/public/videos/
+*.mp4
+*.mov
+*.webm
