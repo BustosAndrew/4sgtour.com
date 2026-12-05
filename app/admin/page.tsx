@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server"
 import { getUserType } from "@/lib/supabase/get-user-type"
 import { redirect } from "next/navigation"
 import { AdminCourses } from "@/components/admin/admin-courses"
+import type { AdminTab } from "@/components/admin/admin-sidebar"
 
 export default async function AdminDashboardPage({
   searchParams,
@@ -59,7 +60,7 @@ export default async function AdminDashboardPage({
       userPhone={profile?.phone || null}
       userPhotoUrl={profile?.photo_url || null}
       initialInquiryId={params.inquiryId}
-      initialTab={params.tab as "courses" | "tournaments" | "inquiries" | "payments" | "inbox" | undefined}
+      initialTab={params.tab as AdminTab | undefined}
     />
   )
 }

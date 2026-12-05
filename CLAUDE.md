@@ -466,6 +466,27 @@ server. Change fee tiers there and in the Terms copy together.
   only by `stripe_bookings` with an outstanding balance — 5 days before `auto_charge_date` or
   `remainder_due_date`.
 
+### Homepage videos
+
+The homepage's featured (large) video and the row of journey videos are managed at
+**Admin → Videos** ([components/admin/home-videos-manager.tsx](components/admin/home-videos-manager.tsx)),
+stored in `home_videos` (migration `063`) and read with `getHomeVideos()`
+([lib/home-videos.ts](lib/home-videos.ts)). The files are in **Vercel Blob, never in the repo** —
+`public/videos/` was purged from git history on 2026-12-04 and video files are gitignored.
+
+- All three sites share the table, so a change in any site's admin shows on all three homepages.
+- Videos upload **straight from the browser to Blob** (`upload()` from `@vercel/blob/client`;
+  `/api/admin/home-videos/upload` only issues admin-only tokens for `home-videos/`), because a
+  function request body is capped at 4.5 MB. This is separate from `/api/upload`, which stays
+  images-only.
+- Every video has a **poster**, a frame the admin picks in the upload dialog: mobile browsers fetch
+  no video data before play, so without one the player is an empty box. The dialog refuses
+  HEVC/H.265 (no Firefox, patchy on Windows/Android) by reading the MP4's codec
+  ([lib/mp4-inspect.ts](lib/mp4-inspect.ts)) and warns when "fast start" is off.
+- If the table can't be read (`063` not run), the homepage falls back to the four original videos.
+- Removing a video deletes its row, then its Blob files. Deleting fails (logged, row still
+  removed) for files in another deployment's Blob store.
+
 ### Partner API (4sgtour.com only)
 
 Read-only feed of recently published trips for third-party partners (built for Tiger Booking),
@@ -506,7 +527,7 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
-bookings/[id]/schedule, settings/card-fee), `/api/inquiry`, `/api/messages`,
+bookings/[id]/schedule, settings/card-fee, home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`
 (SMS-link payments, public), `/api/package/[id]/checkout` and `/api/package/[id]/card`
@@ -522,7 +543,8 @@ Tables in active use: `profiles`, `trips`, `trip_images`, `trip_golf_courses`,
 `trip_meal_options`, `trip_transportation_options`, `trip_service_options`, `packages`,
 `add_ons`, `inquiries`, `stripe_bookings`, `messages`, `favorites`, `destinations` (legacy),
 `tournaments`, `tournament_events`, `tournament_event_itinerary_days`,
-`tournament_event_pricing_tiers`, `tournament_event_gallery_images`, `api_keys`, `app_settings`.
+`tournament_event_pricing_tiers`, `tournament_event_gallery_images`, `api_keys`, `app_settings`,
+`home_videos`.
 
 `stripe_bookings.site_url` and `inquiries.site_url` (nullable, migration `053`) record which of
 the three sites the row came from. Set them at **every** new creation path — the checkout action,
@@ -552,7 +574,9 @@ not a query bug.
 Numbered SQL files in [scripts/](scripts/), applied **by hand in the Supabase SQL editor** —
 there is no migration runner and no local Supabase instance. Numbers have collided historically
 (two `043_`, `044_`, `045_`, `046_`, `050_`, `052_` files exist), so pick the next unused number
-and don't assume ordering is total. `062` is the highest so far. `062`
+and don't assume ordering is total. `063` is the highest so far. `063`
+(`home_videos`) was written on 2026-12-04; the homepage falls back to the original videos until
+it runs, but Admin → Videos can't load or save. `062`
 (`app_settings` + `trips.credit_card_fee_percent`) was written on 2026-11-22 and must run
 *before* its code ships — checkout's price check and the payment pages select the column. `061`
 (`trips.single_occupancy_surcharge`) was written on 2026-11-22 and must run *before* its code
@@ -599,6 +623,8 @@ or every insert fails. Say so explicitly when handing over a migration.
 5. **Trip slugs append a timestamp** to avoid collisions, so they are not derivable from a title.
 6. **`/api/upload` is admin-only and images-only** (JPEG/PNG/WebP/AVIF/GIF, ≤ 4.5 MB), by the
    user's decision on 2026-11-16 — every caller is an admin screen. No SVG: it can carry scripts.
+   Homepage videos don't go through it: they upload from the browser straight to Blob — see
+   [Homepage videos](#homepage-videos).
 7. **Trip/tournament fields are edited in three places**: the create form, the edit form (both in
    `components/admin/`, and both large — 2400+ and 3000+ lines), and the API route handler. A
    field added to only one of them will silently not persist.

@@ -245,3 +245,17 @@ export interface ApiKey {
 
 /** An api_keys row minus the secret material, safe to send to the admin UI. */
 export type ApiKeySummary = Omit<ApiKey, 'key_hash'>
+
+/** A homepage video (files in Vercel Blob), Admin → Videos. Migration 063. */
+export interface HomeVideo {
+  id: string
+  /** 'featured': the single large video; 'journey': the row beneath it. */
+  section: 'featured' | 'journey'
+  position: number
+  video_url: string
+  poster_url: string | null
+  /** Admin-facing name, usually the uploaded file's; not shown publicly. */
+  label: string | null
+  created_at: string
+  created_by: string | null
+}

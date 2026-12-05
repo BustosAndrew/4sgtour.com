@@ -248,7 +248,8 @@ assume ordering is total. `057` is the highest. `054`/`055` were applied on 2026
 `056`–`058` are applied (2026-11-16). `059` (tournament ticket inquiries, customer RLS) must run before the code that writes `inquiries.tournament_event_id` ships.
 `060` (booking cancellations: `trips.cancellation_schedule`, `stripe_bookings` cancellation/refund
 columns) must run before its code ships. `062` (`app_settings`, `trips.credit_card_fee_percent`)
-must run before its code ships too.
+must run before its code ships too. `063` (`home_videos`, Admin → Videos) should run before its
+code ships; until then the homepage falls back to the original four videos.
 
 ### Partner API (this repo only)
 
@@ -282,7 +283,8 @@ Access**. Reference: `docs/partner-api.md`; partner-facing copy: `docs/partner-a
 2. `trips.continent` is current; `trips.destination_id` is nullable legacy. Filter on `continent`.
 3. Trip slugs append a timestamp, so they aren't derivable from a title.
 4. `/api/upload`, `/api/translate` and `/api/translate/batch` are admin-only (uploads: images
-   only, ≤ 4.5 MB). Customer RLS matches the confirmed sign-in email, never `profiles.email`;
+   only, ≤ 4.5 MB). Homepage videos (Admin → Videos, `home_videos`) upload from the browser
+   straight to Vercel Blob via `/api/admin/home-videos/upload`; never commit video files. Customer RLS matches the confirmed sign-in email, never `profiles.email`;
    never take a role (`is_admin`) from a request body; escape visitor text in HTML emails.
 5. Adding a trip/tournament field means editing three places: the create form, the edit form (both
    in `components/admin/`, 2400+ and 3000+ lines), and the API route handler. Miss one and the

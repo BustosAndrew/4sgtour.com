@@ -12,16 +12,7 @@ import { CtaChevron } from '@/components/cta-chevron'
 import { getServerTranslations, getServerLocale } from '@/lib/i18n/server'
 import { createClient } from '@/lib/supabase/server'
 import { getLocalizedField } from '@/lib/i18n/get-localized-field'
-
-// Homepage videos live in Vercel Blob, not the repo (they were ~250 MB).
-// Each has a poster image: mobile browsers don't download any video data
-// before play, so without one the player shows an empty box.
-const HOME_VIDEOS_URL =
-  'https://93cn3sisackjeqxo.public.blob.vercel-storage.com/home-videos'
-const homeVideo = (name: string) => ({
-  src: `${HOME_VIDEOS_URL}/${name}.mp4`,
-  poster: `${HOME_VIDEOS_URL}/${name}-poster.jpg`,
-})
+import { getHomeVideos } from '@/lib/home-videos'
 
 export default async function HomePage() {
   const t = await getServerTranslations('home')
@@ -53,6 +44,9 @@ export default async function HomePage() {
     )
     .order('date', { ascending: true })
     .limit(8)
+
+  // Managed at Admin → Videos; files in Vercel Blob
+  const homeVideos = await getHomeVideos(supabase)
 
   // Transform events for the carousel
   const tournamentEvents = (eventsData || []).map((event: any) => ({
@@ -317,57 +311,58 @@ export default async function HomePage() {
         </section>
 
         {/* The Charm of Overseas Golf Travel Section */}
-        <section className="bg-white py-12 sm:py-16 md:py-24">
-          <div className="container">
-            {/* Section heading */}
-            <div className="flex items-center justify-between">
-              <h2
-                className="text-3xl md:text-4xl lg:text-5xl text-[#735c38] mb-10 tracking-wide"
-                style={{ fontFamily: 'var(--font-display)' }}
-              >
-                {t('charmOfGolf')}
-              </h2>
-              <div className="w-1/3 h-0.5 bg-[#735c38] mb-10 hidden lg:block"></div>
-            </div>
+        {homeVideos.featured && (
+          <section className="bg-white py-12 sm:py-16 md:py-24">
+            <div className="container">
+              {/* Section heading */}
+              <div className="flex items-center justify-between">
+                <h2
+                  className="text-3xl md:text-4xl lg:text-5xl text-[#735c38] mb-10 tracking-wide"
+                  style={{ fontFamily: 'var(--font-display)' }}
+                >
+                  {t('charmOfGolf')}
+                </h2>
+                <div className="w-1/3 h-0.5 bg-[#735c38] mb-10 hidden lg:block"></div>
+              </div>
 
-            {/* Single large video */}
-            <div className="aspect-video relative overflow-hidden mt-6 bg-black">
-              <video
-                className="w-full h-full object-cover"
-                controls
-                playsInline
-                preload="metadata"
-                poster={homeVideo('vid1').poster}
-              >
-                <source src={homeVideo('vid1').src} type="video/mp4" />
-                Your browser does not support the video tag.
-              </video>
+              {/* Single large video */}
+              <div className="aspect-video relative overflow-hidden mt-6 bg-black">
+                <video
+                  className="w-full h-full object-cover"
+                  controls
+                  playsInline
+                  preload="metadata"
+                  poster={homeVideos.featured.poster_url ?? undefined}
+                  src={homeVideos.featured.video_url}
+                >
+                  Your browser does not support the video tag.
+                </video>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* A Special Journey with 4 Seasons Golf Tour Section */}
-        <section className="bg-white pb-12 sm:pb-16 md:pb-24">
-          <div className="container">
-            {/* Section heading */}
-            <h2
-              className="text-3xl md:text-4xl lg:text-5xl text-[#735c38] text-center"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              Journey with{' '}
-              <span className="italic inline-block translate-y-[-0.2em]">
-                4
-              </span>{' '}
-              Seasons Golf Tour
-            </h2>
+        {homeVideos.journey.length > 0 && (
+          <section className="bg-white pb-12 sm:pb-16 md:pb-24">
+            <div className="container">
+              {/* Section heading */}
+              <h2
+                className="text-3xl md:text-4xl lg:text-5xl text-[#735c38] text-center"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                Journey with{' '}
+                <span className="italic inline-block translate-y-[-0.2em]">
+                  4
+                </span>{' '}
+                Seasons Golf Tour
+              </h2>
 
-            {/* Three videos in a row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mt-12">
-              {['vid2', 'vid3', 'vid4'].map((name) => {
-                const video = homeVideo(name)
-                return (
+              {/* Videos in rows of three */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mt-12">
+                {homeVideos.journey.map((video) => (
                   <div
-                    key={name}
+                    key={video.id}
                     className="aspect-video relative overflow-hidden bg-black rounded-sm"
                   >
                     <video
@@ -375,17 +370,17 @@ export default async function HomePage() {
                       controls
                       playsInline
                       preload="metadata"
-                      poster={video.poster}
+                      poster={video.poster_url ?? undefined}
+                      src={video.video_url}
                     >
-                      <source src={video.src} type="video/mp4" />
                       Your browser does not support the video tag.
                     </video>
                   </div>
-                )
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* Tiger Booking & Golf Club Delivery Section */}
         <section className="py-10 md:py-14 mb-20">

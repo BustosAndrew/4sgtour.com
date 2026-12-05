@@ -3,10 +3,11 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useRouter } from 'next/navigation'
-import { CreditCard, FileText, Home, KeyRound, LogOut, MessageSquare, Trophy, X } from 'lucide-react'
+import { CreditCard, FileText, Film, Home, KeyRound, LogOut, MessageSquare, Trophy, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 
-export type AdminTab = 'courses' | 'tournaments' | 'inquiries' | 'payments' | 'inbox'
+export type AdminTab =
+  'courses' | 'tournaments' | 'inquiries' | 'payments' | 'videos' | 'inbox'
 
 interface AdminSidebarProps {
   mobileMenuOpen?: boolean
@@ -25,6 +26,7 @@ const TABS: Array<{ tab: AdminTab; label: string }> = [
   { tab: 'tournaments', label: 'Tournaments' },
   { tab: 'inquiries', label: 'Inquiries' },
   { tab: 'payments', label: 'Payments' },
+  { tab: 'videos', label: 'Videos' },
   { tab: 'inbox', label: 'Inbox' },
 ]
 
@@ -61,6 +63,7 @@ function TabIcon({ tab }: { tab: AdminTab }) {
   if (tab === 'tournaments') return <Trophy className="h-5 w-5 flex-shrink-0" />
   if (tab === 'inquiries') return <FileText className="h-5 w-5 flex-shrink-0" />
   if (tab === 'payments') return <CreditCard className="h-5 w-5 flex-shrink-0" />
+  if (tab === 'videos') return <Film className="h-5 w-5 flex-shrink-0" />
   return <MessageSquare className="h-5 w-5 flex-shrink-0" />
 }
 
