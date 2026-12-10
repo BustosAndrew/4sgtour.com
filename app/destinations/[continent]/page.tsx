@@ -92,7 +92,7 @@ export default async function ContinentTripsPage({
     )
     .eq('continent', continentName)
     .neq('is_custom', true)
-    // Pro-Recommended trips are listed only on /pro-recommended (migration 064)
+    // Pro-Recommended trips are listed only on 4sgtour.com/pro-recommended (migration 064)
     .is('pro_recommended_region', null)
     .order('created_at', { ascending: false })
 

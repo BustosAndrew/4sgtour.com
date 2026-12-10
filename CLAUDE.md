@@ -167,7 +167,7 @@ Everything else should stay byte-identical. Never "fix" these to match:
 | `images.unoptimized` in [next.config.js](next.config.js) | absent | `true` |
 | [vercel.json](vercel.json) (Vercel Cron) | present | **absent** — the cron routes exist but nothing schedules them |
 | Partner API (`/admin/api-access`, `/api/admin/api-keys`, `/api/v1/*`, `lib/api-keys.ts`, migrations `054`/`055`) | present | **absent** — and the API Access item is absent from their `admin-sidebar.tsx` too |
-| Pro-Recommended page (`/pro-recommended`, its homepage banner, the trip-form question and admin label/filter, migration `064`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09) |
+| Pro-Recommended page (`/pro-recommended`, its homepage banner, the trip-form question and admin label/filter, migration `064`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09); but their destination listings carry the same `.is('pro_recommended_region', null)` filter, so listed trips are hidden on all three sites |
 | `Sitemap:` line in [public/robots.txt](public/robots.txt) | `4sgtour.com` | each site's own domain |
 | git remote / Vercel project | `v0-golf` | `4sgtour-de`, `4sgtour-at` |
 
@@ -507,8 +507,10 @@ required question on new trips — which sets `trips.pro_recommended_region` (`e
 - Admin → Courses labels listed trips ("Pro-Recommended · Europe") and has a Pro-Recommended filter.
 - A region with no trips keeps the placeholder cards; if the column can't be read (`064` not run)
   both regions do.
-- The `.de` / `.at` repos don't read the column, but they share the database: their trip routes
-  only write the fields they send, so editing a trip there leaves it listed.
+- The `.de` / `.at` repos have no page, question or label, but they share the database, and their
+  destination listings filter on the column too (2026-12-09), so a listed trip is hidden from every
+  site's listings. Their trip routes only write the fields they send, so editing a trip there
+  leaves it listed.
 
 ### Partner API (4sgtour.com only)
 
@@ -600,8 +602,8 @@ there is no migration runner and no local Supabase instance. Numbers have collid
 and don't assume ordering is total. `064` is the highest so far. `064`
 (`trips.pro_recommended_region`, this repo only — but the number is taken in the shared database)
 was written on 2026-12-09 and must run *before* its code ships: the edit form always sends the
-column and the destination listings filter on it, so without it saving a trip fails and those
-listings come back empty. `063`
+column and the destination listings (in all three repos) filter on it, so without it saving a
+trip fails and those listings come back empty. `063`
 (`home_videos`) was written on 2026-12-04; the homepage falls back to the original videos until
 it runs, but Admin → Videos can't load or save. `062`
 (`app_settings` + `trips.credit_card_fee_percent`) was written on 2026-11-22 and must run

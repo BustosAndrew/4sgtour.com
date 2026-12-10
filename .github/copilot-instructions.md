@@ -251,7 +251,8 @@ columns) must run before its code ships. `062` (`app_settings`, `trips.credit_ca
 must run before its code ships too. `063` (`home_videos`, Admin → Videos) should run before its
 code ships; until then the homepage falls back to the original four videos.
 `064` (`trips.pro_recommended_region`, this repo only) must run before its code ships: the trip
-forms' Pro-Recommended question (first step) writes it, and `/pro-recommended` lists those trips.
+forms' Pro-Recommended question (first step) writes it, `/pro-recommended` lists those trips, and
+the destination listings of all three sites hide them (the partner feed does not).
 
 ### Partner API (this repo only)
 
