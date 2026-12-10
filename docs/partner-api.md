@@ -41,11 +41,12 @@ This is the internal reference. The version written for the partner lives in
 - The partner endpoint also queries with the service-role client, having
   already established the caller from their key.
 
-## Pro-Recommended trips are not in the feed
+## Pro-Recommended trips are in the feed
 
 Trips listed on the Pro-Recommended page (`trips.pro_recommended_region` set,
-migration `064`) appear only on `/pro-recommended`, so the endpoint always
-filters `.is('pro_recommended_region', null)`, whatever the key or parameters.
+migration `064`) are hidden from the site's destination listings but **not**
+from this feed (decided 2026-12-09). Don't add the destination pages'
+`.is('pro_recommended_region', null)` filter here.
 
 ## Custom trips are opt-in, behind two gates
 

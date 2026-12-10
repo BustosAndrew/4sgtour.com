@@ -498,10 +498,12 @@ required question on new trips — which sets `trips.pro_recommended_region` (`e
 `americas`, null = not listed; migration `064`, helpers in
 [lib/pro-recommended.ts](lib/pro-recommended.ts)).
 
-- Listed trips appear **only** on that page (decided 2026-12-09): the destination listings and the
-  partner feed (`/api/v1/trips/latest`) filter `.is('pro_recommended_region', null)`. Their own
-  page (`/trips/[slug]`, same UI as any trip), booking, favorites and the sitemap are unchanged.
-  Custom packages are never listed. A new public trip listing needs the same filter.
+- Listed trips appear on the site **only** on that page (decided 2026-12-09): the destination
+  listings filter `.is('pro_recommended_region', null)`. Their own page (`/trips/[slug]`, same UI
+  as any trip), booking, favorites and the sitemap are unchanged. Custom packages are never
+  listed. A new public trip listing needs the same filter.
+- The partner feed (`/api/v1/trips/latest`) **does** include them, by the user's decision
+  (2026-12-09) — don't add the filter there.
 - Admin → Courses labels listed trips ("Pro-Recommended · Europe") and has a Pro-Recommended filter.
 - A region with no trips keeps the placeholder cards; if the column can't be read (`064` not run)
   both regions do.
@@ -598,8 +600,8 @@ there is no migration runner and no local Supabase instance. Numbers have collid
 and don't assume ordering is total. `064` is the highest so far. `064`
 (`trips.pro_recommended_region`, this repo only — but the number is taken in the shared database)
 was written on 2026-12-09 and must run *before* its code ships: the edit form always sends the
-column and the destination listings and partner feed filter on it, so without it saving a trip
-fails and those listings come back empty. `063`
+column and the destination listings filter on it, so without it saving a trip fails and those
+listings come back empty. `063`
 (`home_videos`) was written on 2026-12-04; the homepage falls back to the original videos until
 it runs, but Admin → Videos can't load or save. `062`
 (`app_settings` + `trips.credit_card_fee_percent`) was written on 2026-11-22 and must run
