@@ -69,8 +69,8 @@ export function ProRecommendedField({
           </Label>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
             “Golf Tours Recommended by Pro Golfer Na Yeon Choi”
-            (/pro-recommended). Listed trips keep their normal trip page and
-            still appear in the regular listings.
+            (/pro-recommended). Listed trips appear only on that page, not in
+            the destination listings; their trip page works as usual.
           </p>
         </div>
       </div>

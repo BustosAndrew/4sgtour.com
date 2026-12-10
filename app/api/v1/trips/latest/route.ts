@@ -22,6 +22,9 @@ import { getSiteUrl } from '@/lib/site-url'
  * parameter lets a permitted partner choose per request, while the flag keeps
  * the decision to expose private bookings with 4SG Tour rather than with the
  * partner. Every trip carries `is_custom` so a caller can tell them apart.
+ *
+ * Pro-Recommended trips (`pro_recommended_region` set, migration 064) are
+ * never in the feed: they are listed only on /pro-recommended.
  */
 
 export const dynamic = 'force-dynamic'
@@ -130,6 +133,7 @@ export async function GET(request: Request) {
         trip_images(image_url, display_order)
       `,
       )
+      .is('pro_recommended_region', null)
       .order('created_at', { ascending: false })
       .limit(limit)
 
