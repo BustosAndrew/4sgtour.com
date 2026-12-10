@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Plus,
   ExternalLink,
+  Award,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
@@ -28,6 +29,8 @@ import { HomeVideosManager } from "@/components/admin/home-videos-manager"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { TranslateDialog } from "@/components/admin/translate-dialog"
 import { CreateCustomBookingForm } from "@/components/admin/create-custom-booking-form"
+import { ProRecommendedBadge } from "@/components/admin/pro-recommended-field"
+import type { ProRecommendedRegion } from "@/lib/types/database"
 
 type Trip = {
   id: string
@@ -38,6 +41,8 @@ type Trip = {
   continent: string
   courses_photo_url: string | null
   booking_url: string | null
+  /** Pro-Recommended page section; null = not listed (migration 064) */
+  pro_recommended_region?: ProRecommendedRegion | null
   packages?: Array<{
     id: string
     name: string
@@ -68,6 +73,9 @@ const CONTINENTS = [
   "Asia",
   "Europe",
 ] as const
+
+// Filter value for trips listed on the Pro-Recommended page
+const PRO_RECOMMENDED_FILTER = "Pro-Recommended"
 
 export function AdminCourses({
   userName,
@@ -365,10 +373,16 @@ export function AdminCourses({
     return Number.isFinite(legacy) ? legacy : 0
   }
 
+  const proRecommendedCount = localTrips.filter(
+    (trip) => trip.pro_recommended_region,
+  ).length
+
   const filteredTrips =
     selectedContinent === "All"
       ? localTrips
-      : localTrips.filter((trip) => trip.continent === selectedContinent)
+      : selectedContinent === PRO_RECOMMENDED_FILTER
+        ? localTrips.filter((trip) => trip.pro_recommended_region)
+        : localTrips.filter((trip) => trip.continent === selectedContinent)
 
   // Switch to inbox tab when initialInquiryId is present (on mount and when it changes)
   useEffect(() => {
@@ -545,6 +559,17 @@ export function AdminCourses({
                         : continent}
                     </button>
                   ))}
+                  <button
+                    onClick={() => setSelectedContinent(PRO_RECOMMENDED_FILTER)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm ${
+                      selectedContinent === PRO_RECOMMENDED_FILTER
+                        ? "bg-[#735c38] text-white"
+                        : "bg-[#fffff8] text-[#735c38] ring-1 ring-[#735c38]/40 hover:bg-[#f4f1e6]"
+                    }`}
+                  >
+                    <Award className="h-3.5 w-3.5" />
+                    Pro-Recommended ({proRecommendedCount})
+                  </button>
                 </div>
                 <div className="flex justify-end">
                   <Link href="/admin/trips/new" className="w-full sm:w-auto">
@@ -562,6 +587,12 @@ export function AdminCourses({
                     className="overflow-hidden rounded-lg bg-primary text-white shadow-md"
                   >
                     <div className="relative h-40 bg-white">
+                      {trip.pro_recommended_region && (
+                        <ProRecommendedBadge
+                          region={trip.pro_recommended_region}
+                          className="absolute left-2 top-2 z-10 shadow-sm"
+                        />
+                      )}
                       {trip.courses_photo_url ? (
                         <Image
                           src={trip.courses_photo_url || "/placeholder.svg"}
@@ -653,7 +684,9 @@ export function AdminCourses({
                     <p className="text-gray-500">
                       {selectedContinent === "All"
                         ? "No trips yet."
-                        : `No courses found for ${selectedContinent}.`}
+                        : selectedContinent === PRO_RECOMMENDED_FILTER
+                          ? "No trips are on the Pro-Recommended page yet."
+                          : `No courses found for ${selectedContinent}.`}
                     </p>
                     <p className="mt-2 text-sm text-gray-400">
                       Click "Add Course" to create a new trip.

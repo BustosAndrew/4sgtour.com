@@ -167,6 +167,7 @@ Everything else should stay byte-identical. Never "fix" these to match:
 | `images.unoptimized` in [next.config.js](next.config.js) | absent | `true` |
 | [vercel.json](vercel.json) (Vercel Cron) | present | **absent** — the cron routes exist but nothing schedules them |
 | Partner API (`/admin/api-access`, `/api/admin/api-keys`, `/api/v1/*`, `lib/api-keys.ts`, migrations `054`/`055`) | present | **absent** — and the API Access item is absent from their `admin-sidebar.tsx` too |
+| Pro-Recommended page (`/pro-recommended`, its homepage banner, the trip-form question and admin label/filter, migration `064`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09) |
 | `Sitemap:` line in [public/robots.txt](public/robots.txt) | `4sgtour.com` | each site's own domain |
 | git remote / Vercel project | `v0-golf` | `4sgtour-de`, `4sgtour-at` |
 
@@ -487,6 +488,24 @@ stored in `home_videos` (migration `063`) and read with `getHomeVideos()`
 - Removing a video deletes its row, then its Blob files. Deleting fails (logged, row still
   removed) for files in another deployment's Blob store.
 
+### Pro-Recommended page (4sgtour.com only)
+
+`/pro-recommended` ("Golf Tours Recommended by Pro Golfer Na Yeon Choi") lists trips in two
+sections, Europe and Americas. A trip is listed by answering **"Is this trip for the
+Pro-Recommended page?"** on the first step of the trip create / edit forms
+([components/admin/pro-recommended-field.tsx](components/admin/pro-recommended-field.tsx)) — a
+required question on new trips — which sets `trips.pro_recommended_region` (`europe` |
+`americas`, null = not listed; migration `064`, helpers in
+[lib/pro-recommended.ts](lib/pro-recommended.ts)).
+
+- Listed trips keep their normal page (`/trips/[slug]`, same UI as any trip) and still appear in
+  the regular listings; the page only adds them. Custom packages are never listed.
+- Admin → Courses labels listed trips ("Pro-Recommended · Europe") and has a Pro-Recommended filter.
+- A region with no trips keeps the placeholder cards; if the column can't be read (`064` not run)
+  both regions do.
+- The `.de` / `.at` repos don't read the column, but they share the database: their trip routes
+  only write the fields they send, so editing a trip there leaves it listed.
+
 ### Partner API (4sgtour.com only)
 
 Read-only feed of recently published trips for third-party partners (built for Tiger Booking),
@@ -514,7 +533,7 @@ authenticated with a key issued at **Admin → API Access**. Reference:
 Public: `/`, `/destinations`, `/destinations/[continent]`,
 `/destinations/[continent]/[destination]`, `/trips/[slug]`, `/trips/[slug]/book`,
 `/package/[id]`, `/pay/[id]` (SMS payment links), `/tournaments`, `/tournaments/[slug]`, `/tournaments/[slug]/[eventSlug]`,
-`/tournaments/[slug]/[eventSlug]/tickets`, `/contact`, `/privacy`, `/terms`
+`/tournaments/[slug]/[eventSlug]/tickets`, `/contact`, `/privacy`, `/terms`, `/pro-recommended`
 
 Authenticated: `/bookings`, `/favorites`, `/auth/*` (`login`, `sign-up`, `callback`,
 `complete-profile`, `reset-password`, `update-password`)
@@ -574,7 +593,10 @@ not a query bug.
 Numbered SQL files in [scripts/](scripts/), applied **by hand in the Supabase SQL editor** —
 there is no migration runner and no local Supabase instance. Numbers have collided historically
 (two `043_`, `044_`, `045_`, `046_`, `050_`, `052_` files exist), so pick the next unused number
-and don't assume ordering is total. `063` is the highest so far. `063`
+and don't assume ordering is total. `064` is the highest so far. `064`
+(`trips.pro_recommended_region`, this repo only — but the number is taken in the shared database)
+was written on 2026-12-09 and must run *before* its code ships: the edit form always sends the
+column, so saving a trip fails without it. `063`
 (`home_videos`) was written on 2026-12-04; the homepage falls back to the original videos until
 it runs, but Admin → Videos can't load or save. `062`
 (`app_settings` + `trips.credit_card_fee_percent`) was written on 2026-11-22 and must run

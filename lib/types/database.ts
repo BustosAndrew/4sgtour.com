@@ -52,9 +52,16 @@ export interface Trip {
   single_occupancy_surcharge: number
   /** Percent added to credit card payments (0 = none). Migration 062. */
   credit_card_fee_percent: number
+  /**
+   * Section of the Pro-Recommended page the trip is listed in; null = not
+   * listed. Migration 064 (4sgtour.com only).
+   */
+  pro_recommended_region: ProRecommendedRegion | null
   created_at: string
   updated_at: string
 }
+
+export type ProRecommendedRegion = 'europe' | 'americas'
 
 export interface TripImage {
   id: string

@@ -4,6 +4,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { diffLocalizedFields } from "@/lib/translation-dirty"
 import { toCancellationSchedule } from "@/lib/cancellation-policy"
 import { toCardFeePercent, toSurchargePercent } from "@/lib/booking-price"
+import { proRecommendedRegionFromBody } from "@/lib/pro-recommended"
 
 // Base names of the trip columns that carry translations. Used to report
 // which fields an admin actually changed so the translate route can redo
@@ -71,6 +72,9 @@ export async function PATCH(
   if ("credit_card_fee_percent" in body) {
     updateData.credit_card_fee_percent = toCardFeePercent(body.credit_card_fee_percent)
   }
+  // Pro-Recommended page section (migration 064); null takes it off the page.
+  const proRegion = proRecommendedRegionFromBody(body.pro_recommended_region)
+  if (proRegion !== undefined) updateData.pro_recommended_region = proRegion
 
   // Only update Korean fields if they were explicitly provided in the request
   if ('title_ko' in body) updateData.title_ko = body.title_ko

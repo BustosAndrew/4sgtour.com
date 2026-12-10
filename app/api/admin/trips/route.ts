@@ -4,6 +4,7 @@ import { getUserType } from "@/lib/supabase/get-user-type"
 import { toCancellationSchedule } from "@/lib/cancellation-policy"
 import { toCardFeePercent, toSurchargePercent } from "@/lib/booking-price"
 import { getDefaultCardFeePercent } from "@/lib/card-fee-settings"
+import { proRecommendedRegionFromBody } from "@/lib/pro-recommended"
 
 export async function POST(request: Request) {
   const supabase = await createClient()
@@ -97,6 +98,10 @@ export async function POST(request: Request) {
       ),
       is_payment_link_trip: false,
     }
+    // Pro-Recommended page section (migration 064); null = not listed, the
+    // column default, so only a listed trip sends it.
+    const proRegion = proRecommendedRegionFromBody(body.pro_recommended_region)
+    if (proRegion) insertData.pro_recommended_region = proRegion
 
     // Only include Korean fields if they were explicitly provided
     if (title_ko) insertData.title_ko = title_ko

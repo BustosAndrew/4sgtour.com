@@ -30,6 +30,13 @@ import { Switch } from "@/components/ui/switch"
 import { CancellationScheduleField } from "@/components/admin/cancellation-schedule-field"
 import { CardFeeField, isValidCardFee } from "@/components/admin/card-fee-field"
 import {
+  ProRecommendedField,
+  proRecommendedErrors,
+  proRecommendedRegionToSave,
+  type ProRecommendedValue,
+} from "@/components/admin/pro-recommended-field"
+import { PRO_RECOMMENDED_REGION_LABELS } from "@/lib/pro-recommended"
+import {
   SingleSurchargeField,
   isValidSurcharge,
 } from "@/components/admin/single-surcharge-field"
@@ -183,6 +190,11 @@ export function CreateTripForm() {
   const [cardFee, setCardFee] = useState("")
   const [cancellationSchedule, setCancellationSchedule] =
     useState<CancellationSchedule>(DEFAULT_CANCELLATION_SCHEDULE)
+  // Pro-Recommended page (migration 064): unanswered until the admin picks
+  const [proRecommended, setProRecommended] = useState<ProRecommendedValue>({
+    listed: null,
+    region: null,
+  })
 
   // Package translations
   const [packageTranslations, setPackageTranslations] = useState({
@@ -288,6 +300,7 @@ export function CreateTripForm() {
 
     switch (currentStep) {
       case 1:
+        errors.push(...proRecommendedErrors(proRecommended))
         if (!formData.title.trim()) errors.push("Trip title is required")
         if (!formData.location.trim()) errors.push("Location is required")
         if (!formData.continent) errors.push("Continent selection is required")
@@ -394,6 +407,7 @@ export function CreateTripForm() {
     }
 
     // Step 1 validation
+    errors.push(...proRecommendedErrors(proRecommended).map((e) => `${e} (Step 1)`))
     if (!formData.title.trim()) errors.push("Trip title is required (Step 1)")
     if (!formData.location.trim()) errors.push("Location is required (Step 1)")
     if (!formData.continent)
@@ -535,6 +549,7 @@ export function CreateTripForm() {
           course_images: coursePhotos,
           room_photo_url: photos.room || null,
           show_from_price: showFromPrice,
+          pro_recommended_region: proRecommendedRegionToSave(proRecommended),
           deposit_percentage: depositPercentage,
           single_occupancy_surcharge: Number(singleSurcharge),
           credit_card_fee_percent: Number(cardFee),
@@ -829,6 +844,7 @@ export function CreateTripForm() {
       case 1:
         // Updated to include max_days check if it's provided and invalid
         return (
+          proRecommendedErrors(proRecommended).length === 0 &&
           formData.title &&
           formData.location &&
           formData.continent &&
@@ -946,6 +962,12 @@ export function CreateTripForm() {
                 Enter the basic information about your golf trip
               </p>
             </div>
+
+            <ProRecommendedField
+              value={proRecommended}
+              onChange={setProRecommended}
+              continent={formData.continent}
+            />
 
             {/* Language Tabs */}
             <div className="flex items-center gap-3">
@@ -2223,6 +2245,14 @@ export function CreateTripForm() {
                   <div>
                     <span className="font-medium">Continent:</span>{" "}
                     {formData.continent || "Not set"}
+                  </div>
+                  <div>
+                    <span className="font-medium">Pro-Recommended page:</span>{" "}
+                    {proRecommended.listed && proRecommended.region
+                      ? `Yes (${PRO_RECOMMENDED_REGION_LABELS[proRecommended.region]})`
+                      : proRecommended.listed === false
+                        ? "No"
+                        : "Not answered"}
                   </div>
                   <div>
                     <span className="font-medium">Description:</span>{" "}
