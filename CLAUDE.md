@@ -362,6 +362,12 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   payment method; `null` stops auto-charging, a date restarts the 3 retries) or
   `remainder_due_date` (no saved method), re-arms the reminder, and for a custom package updates
   the inquiry's `remainder_due_date` / `balance_flow` too.
+  *Charge now* (`/api/admin/bookings/[id]/charge-balance`; GET quotes, POST charges only if
+  `confirmTotalCents` still matches) bills the whole balance to the saved payment method at once.
+  It runs the cron's own charge ([lib/balance-charge.ts](lib/balance-charge.ts)) — same request,
+  same per-booking-per-day idempotency key — so it can't double-charge a booking the 08:00 run is
+  billing; keep the two on that one helper and add nothing caller-specific to the PaymentIntent.
+  A decline only records `last_charge_error`; the date and retry count are left alone.
 - Stripe's hosted pages, and the card form on `/pay/[id]` and `/package/[id]`, send customers to
   `/checkout/custom/success` — public, because most are guests and `/bookings` requires signing
   in.
@@ -552,7 +558,7 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
-bookings/[id]/schedule, settings/card-fee, home-videos), `/api/inquiry`, `/api/messages`,
+bookings/[id]/schedule, bookings/[id]/charge-balance, settings/card-fee, home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`
 (SMS-link payments, public), `/api/package/[id]/checkout` and `/api/package/[id]/card`

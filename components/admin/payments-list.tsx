@@ -14,9 +14,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { AlertTriangle, CalendarClock, Mail, RefreshCw, Search, XCircle } from "lucide-react"
+import { AlertTriangle, CalendarClock, CheckCircle, CreditCard, Mail, RefreshCw, Search, XCircle } from "lucide-react"
 import { parseCalendarDate } from "@/lib/calendar-date"
 import { todayUtc, type AdminPayment, type PaymentStage } from "@/lib/admin-payments"
+import type { BalanceChargeQuote } from "@/lib/balance-charge"
 import { CardFeeSettings } from "@/components/admin/card-fee-settings"
 
 type Filter = "pending" | "balance_due" | "clearing" | "paid" | "all"
@@ -131,6 +132,7 @@ export function PaymentsList() {
 
   const [cancelTarget, setCancelTarget] = useState<AdminPayment | null>(null)
   const [scheduleTarget, setScheduleTarget] = useState<AdminPayment | null>(null)
+  const [chargeTarget, setChargeTarget] = useState<AdminPayment | null>(null)
 
   const load = async () => {
     // (also called after a refused cancel, which may have flagged a row)
@@ -267,6 +269,7 @@ export function PaymentsList() {
               payment={payment}
               onCancel={() => setCancelTarget(payment)}
               onSchedule={() => setScheduleTarget(payment)}
+              onChargeNow={() => setChargeTarget(payment)}
             />
           ))
         )}
@@ -293,6 +296,12 @@ export function PaymentsList() {
           setScheduleTarget(null)
         }}
       />
+
+      <ChargeNowDialog
+        payment={chargeTarget}
+        onClose={() => setChargeTarget(null)}
+        onUpdated={replace}
+      />
     </>
   )
 }
@@ -311,10 +320,12 @@ function PaymentCard({
   payment,
   onCancel,
   onSchedule,
+  onChargeNow,
 }: {
   payment: AdminPayment
   onCancel: () => void
   onSchedule: () => void
+  onChargeNow: () => void
 }) {
   const badge = STAGE_BADGE[payment.stage]
   const unrecorded = payment.stage === "unrecorded_payment"
@@ -439,6 +450,16 @@ function PaymentCard({
               <Button variant="outline" size="sm" onClick={onSchedule}>
                 <CalendarClock className="mr-2 h-4 w-4" />
                 Change charge date
+              </Button>
+            )}
+            {payment.stage === "balance_due" && payment.hasSavedPaymentMethod && (
+              <Button
+                size="sm"
+                onClick={onChargeNow}
+                className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+              >
+                <CreditCard className="mr-2 h-4 w-4" />
+                Charge now
               </Button>
             )}
             {pending && (
@@ -662,7 +683,7 @@ function ScheduleDialog({
               />
               <p className="text-xs text-muted-foreground">
                 {canAuto
-                  ? "Choosing today charges it on the next daily run. A new date also restarts the 3 retry attempts."
+                  ? "Choosing today charges it on the next daily run (use Charge now to charge it at once). A new date also restarts the 3 retry attempts."
                   : "No card was saved, so this isn't charged automatically. The customer is texted a reminder 5 days before."}
               </p>
               {afterDeparture && (
@@ -681,6 +702,187 @@ function ScheduleDialog({
           <Button onClick={save} disabled={working} className="bg-[#274C77] text-white hover:bg-[#274C77]/90">
             {working ? "Saving..." : "Save"}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function cents(value: number) {
+  return money(value / 100)
+}
+
+/** "Visa credit card •••• 4242", "Bank account (Chase) •••• 6789" */
+function savedMethodLabel(method: BalanceChargeQuote["method"]) {
+  const last4 = method.last4 ? ` •••• ${method.last4}` : ""
+  if (method.type === "card") {
+    const brand = method.brand ? method.brand.charAt(0).toUpperCase() + method.brand.slice(1) : "Card"
+    const funding = method.funding && method.funding !== "unknown" ? ` ${method.funding}` : ""
+    return `${brand}${funding} card${last4}`
+  }
+  if (method.type === "us_bank_account") {
+    return `Bank account${method.bankName ? ` (${method.bankName})` : ""}${last4}`
+  }
+  if (method.type === "link") return "Stripe Link"
+  return `${method.type}${last4}`
+}
+
+function ChargeNowDialog({
+  payment,
+  onClose,
+  onUpdated,
+}: {
+  payment: AdminPayment | null
+  onClose: () => void
+  /** The row as it stands after a charge (or a recorded decline) */
+  onUpdated: (payment: AdminPayment) => void
+}) {
+  const [quote, setQuote] = useState<BalanceChargeQuote | null>(null)
+  const [loadingQuote, setLoadingQuote] = useState(false)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<"succeeded" | "processing" | null>(null)
+
+  useEffect(() => {
+    if (!payment) return
+    setQuote(null)
+    setError(null)
+    setDone(null)
+    setWorking(false)
+    setLoadingQuote(true)
+    let cancelled = false
+    fetch(`/api/admin/bookings/${payment.id}/charge-balance`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (cancelled) return
+        if (!response.ok) throw new Error(data.error || "Could not work out the amount.")
+        setQuote(data.quote)
+      })
+      .catch((e: any) => {
+        if (!cancelled) setError(e?.message || "Could not work out the amount.")
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingQuote(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [payment?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const charge = async () => {
+    if (!payment || !quote) return
+    setWorking(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/admin/bookings/${payment.id}/charge-balance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmTotalCents: quote.totalCents }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (data.payment) onUpdated(data.payment)
+      if (data.code === "quote_changed" && data.quote) setQuote(data.quote)
+      if (!response.ok) throw new Error(data.error || "Could not charge the balance.")
+      setDone(data.outcome === "processing" ? "processing" : "succeeded")
+    } catch (e: any) {
+      setError(e?.message || "Could not charge the balance.")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const isBank = quote?.method.type === "us_bank_account"
+
+  return (
+    <Dialog open={!!payment} onOpenChange={(open) => !open && !working && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{done ? "Balance charged" : "Charge the remaining balance now"}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-1">
+              <p>
+                <span className="font-medium">{payment?.customerName}</span> — {payment?.tripTitle}
+              </p>
+              {payment?.startDate && <p>Departs {formatDate(payment.startDate)}.</p>}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+
+        {done ? (
+          <div className="flex items-start gap-2 rounded border border-green-500/20 bg-green-500/5 p-3 text-sm text-green-800">
+            <CheckCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+            <span>
+              {done === "processing"
+                ? `The bank debit of ${quote ? cents(quote.totalCents) : ""} was submitted. It takes a few business days to clear and shows as "Balance clearing" until then; the customer is emailed when it does.`
+                : `${quote ? cents(quote.totalCents) : "The balance"} was charged. The booking is paid in full and the customer has been emailed a receipt.`}
+            </span>
+          </div>
+        ) : (
+          <div className="space-y-4 text-sm">
+            {loadingQuote && <p className="text-muted-foreground">Checking the saved payment method…</p>}
+
+            {quote && (
+              <>
+                <dl className="space-y-1 rounded-md border p-3">
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-muted-foreground">Remaining balance</dt>
+                    <dd className="tabular-nums">{cents(quote.balanceCents)}</dd>
+                  </div>
+                  {quote.feeCents > 0 && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-muted-foreground">Credit card fee ({quote.feePercent}%)</dt>
+                      <dd className="tabular-nums">{cents(quote.feeCents)}</dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-4 border-t pt-1 font-semibold">
+                    <dt>Total to charge</dt>
+                    <dd className="tabular-nums">{cents(quote.totalCents)}</dd>
+                  </div>
+                </dl>
+                <p>
+                  Charged to <span className="font-medium">{savedMethodLabel(quote.method)}</span>, saved with the
+                  deposit.
+                  {quote.method.type === "card" && quote.feeCents === 0 ? " No card fee applies to this card." : ""}
+                </p>
+                <p className="text-muted-foreground">
+                  {isBank
+                    ? "A bank debit takes a few business days to clear. "
+                    : "The customer is emailed a receipt. "}
+                  The charge is made immediately
+                  {payment?.autoChargeDate
+                    ? `, instead of on ${formatDate(payment.autoChargeDate)} as scheduled`
+                    : ""}
+                  , and can only be undone with a refund.
+                </p>
+              </>
+            )}
+
+            {error && (
+              <div className="flex items-start gap-2 rounded border border-red-500/20 bg-red-500/5 p-2 text-red-700">
+                <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <DialogFooter className="gap-2 sm:gap-0">
+          {done ? (
+            <Button onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={working}>
+                Back
+              </Button>
+              <Button
+                onClick={charge}
+                disabled={working || !quote}
+                className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+              >
+                {working ? "Charging..." : quote ? `Charge ${cents(quote.totalCents)} now` : "Charge now"}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

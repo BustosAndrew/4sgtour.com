@@ -1,16 +1,17 @@
 import { NextResponse } from 'next/server'
 import { headers } from 'next/headers'
-import Stripe from 'stripe'
 import { Resend } from 'resend'
 import { createClient } from '@supabase/supabase-js'
 import { getFromEmail, getAdminEmail } from '@/lib/site-email'
 import { getSiteUrl } from '@/lib/site-url'
-import { cardFeeCents, getBookingCardFeePercent } from '@/lib/booking-price'
-import { cardFeePercentForPaymentMethod } from '@/lib/stripe-card-fee'
+import {
+  balanceChargeDay,
+  chargeRemainingBalance,
+  createBalanceChargeStripe,
+  quoteBalanceCharge,
+} from '@/lib/balance-charge'
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-02-25.clover',
-})
+const stripe = createBalanceChargeStripe()
 
 // Use service role for cron (bypasses RLS)
 const supabase = createClient(
@@ -42,8 +43,8 @@ export async function GET(request: Request) {
 
   try {
     // Find all bookings that need to be charged today or earlier
-    const today = new Date().toISOString().split('T')[0]
-    
+    const today = balanceChargeDay()
+
     const { data: bookings, error: fetchError } = await supabase
       .from('stripe_bookings')
       .select('*')
@@ -98,88 +99,25 @@ export async function GET(request: Request) {
           continue
         }
 
-        // The fee the booking was made with (the trip's at the time), and
-        // only when the saved method is a credit card: at most 2.4% if
-        // Canadian, none for debit, prepaid, Québec or bank. Decided from the
-        // payment method itself, because SMS-link and custom-package bookings
-        // are recorded as 'sms_link' even when the customer paid by card.
-        const remainingBalanceCents = Math.round(booking.remaining_balance * 100)
-        const feePercent = await cardFeePercentForPaymentMethod(
+        // The balance, plus the fee the booking was made with (the trip's at
+        // the time) only when the saved method is a credit card. Charged and
+        // recorded by the same code, under the same idempotency key, as an
+        // admin's "Charge now" — see lib/balance-charge.ts.
+        const quote = await quoteBalanceCharge(stripe, booking)
+        console.log(`[v0] Charging booking ${booking.id}: $${(quote.totalCents / 100).toFixed(2)}`)
+
+        const { outcome, paymentIntent } = await chargeRemainingBalance(
           stripe,
-          booking.stripe_payment_method_id,
-          getBookingCardFeePercent(booking.booking_details),
+          supabase,
+          booking,
+          quote,
+          today,
         )
-        const processingFee = cardFeeCents(remainingBalanceCents, feePercent)
-        const totalChargeCents = remainingBalanceCents + processingFee
 
-        console.log(`[v0] Charging booking ${booking.id}: $${(totalChargeCents / 100).toFixed(2)}`)
-
-        // Create a payment intent and charge immediately
-        const paymentIntent = await stripe.paymentIntents.create({
-          amount: totalChargeCents,
-          currency: 'usd',
-          customer: booking.stripe_customer_id,
-          payment_method: booking.stripe_payment_method_id,
-          off_session: true,
-          confirm: true,
-          description: `Remaining balance for ${booking.booking_details?.trip_title || 'Golf Trip'} - ${booking.booking_details?.package_name || 'Package'}`,
-          metadata: {
-            booking_id: booking.id,
-            trip_id: booking.trip_id,
-            type: 'remaining_balance',
-            original_remaining_balance: String(booking.remaining_balance),
-            processing_fee: String(processingFee / 100),
-          },
-        }, {
-          // One charge per booking per day: a re-run (or a run whose DB
-          // update failed) gets the same PaymentIntent back from Stripe
-          // instead of charging again. A declined card still retries the
-          // next day under a new key. ('-fee' keeps a key used before the
-          // card fee applied here from being replayed with a new amount.)
-          idempotencyKey: `remaining-balance-${booking.id}-${today}-fee`,
-        })
-
-        if (paymentIntent.status === 'succeeded') {
-          // Update the booking record
-          const { error: updateError } = await supabase
-            .from('stripe_bookings')
-            .update({
-              remaining_balance_charged: true,
-              remaining_balance_charged_at: new Date().toISOString(),
-              remaining_balance_payment_intent_id: paymentIntent.id,
-              total_paid: Number(booking.total_paid || 0) + totalChargeCents / 100,
-              // Every card fee collected, not only the deposit's.
-              processing_fee: Number(booking.processing_fee || 0) + processingFee / 100,
-            })
-            .eq('id', booking.id)
-
-          if (updateError) {
-            console.error(`[v0] Error updating booking ${booking.id}:`, updateError)
-          }
-
-          // Send confirmation email
-          await sendRemainingBalanceChargedEmail(booking, totalChargeCents / 100, processingFee / 100)
-
+        if (outcome === 'succeeded') {
           results.success.push(booking.id)
           console.log(`[v0] Successfully charged booking ${booking.id}`)
-        } else if (paymentIntent.status === 'processing') {
-          // A US bank account debit: accepted, settling over several days.
-          // Record it NOW so tomorrow's run doesn't debit the customer a
-          // second time. remaining_balance_charged_at stays null until the
-          // webhook's payment_intent.succeeded fills it in (and emails the
-          // customer); payment_intent.payment_failed re-opens the balance.
-          const { error: updateError } = await supabase
-            .from('stripe_bookings')
-            .update({
-              remaining_balance_charged: true,
-              remaining_balance_charged_at: null,
-              remaining_balance_payment_intent_id: paymentIntent.id,
-            })
-            .eq('id', booking.id)
-
-          if (updateError) {
-            console.error(`[v0] Error recording processing charge for ${booking.id}:`, updateError)
-          }
+        } else if (outcome === 'processing') {
           results.success.push(booking.id)
           console.log(`[v0] Bank debit processing for booking ${booking.id}: ${paymentIntent.id}`)
         } else {
@@ -235,89 +173,6 @@ export async function GET(request: Request) {
   } catch (error: any) {
     console.error('[v0] Cron job error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-}
-
-async function sendRemainingBalanceChargedEmail(
-  booking: any,
-  amountCharged: number,
-  processingFee: number,
-) {
-  const resend = new Resend(process.env.RESEND_API_KEY)
-  const chargeDate = new Date().toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
-
-  const customerEmailContent = `
-Dear ${booking.customer_name},
-
-Your remaining balance has been successfully charged for your upcoming golf trip.
-
-PAYMENT CONFIRMATION
-====================
-
-Trip: ${booking.booking_details?.trip_title || 'Golf Trip'}
-Package: ${booking.booking_details?.package_name || 'Package'}
-Travel Dates: ${booking.booking_details?.start_date} to ${booking.booking_details?.end_date}
-
-Payment Details:
-- Remaining Balance: $${(amountCharged - processingFee).toFixed(2)}${processingFee > 0 ? `\n- Processing Fee: $${processingFee.toFixed(2)}` : ''}
-- Total Charged: $${amountCharged.toFixed(2)}
-- Payment Method: ${booking.payment_method === 'ach' ? 'Bank Transfer (ACH)' : 'Credit/Debit Card'}
-- Date: ${chargeDate}
-
-Your trip is now fully paid! We look forward to seeing you soon.
-
-If you have any questions, please don't hesitate to contact us.
-
-Best regards,
-4 Seasons Golf Tour Team
-  `.trim()
-
-  try {
-    await resend.emails.send({
-      from: getFromEmail(booking.site_url),
-      to: booking.customer_email,
-      subject: `Payment Confirmed: Remaining Balance for ${booking.booking_details?.trip_title || 'Your Golf Trip'}`,
-      text: customerEmailContent,
-    })
-    console.log(`[v0] Sent remaining balance charged email to ${booking.customer_email}`)
-  } catch (error) {
-    console.error('[v0] Error sending remaining balance charged email:', error)
-  }
-
-  // Also notify admin
-  const adminEmail = getAdminEmail(booking.site_url)
-  const adminEmailContent = `
-REMAINING BALANCE CHARGED
-
-Customer: ${booking.customer_name}
-Email: ${booking.customer_email}
-Phone: ${booking.customer_phone}
-
-Trip: ${booking.booking_details?.trip_title || 'Golf Trip'}
-Package: ${booking.booking_details?.package_name || 'Package'}
-Travel Dates: ${booking.booking_details?.start_date} to ${booking.booking_details?.end_date}
-
-Payment:
-- Amount Charged: $${amountCharged.toFixed(2)}
-- Payment Method: ${booking.payment_method === 'ach' ? 'ACH' : 'Card'}
-- Booking ID: ${booking.id}
-
-This booking is now fully paid.
-  `.trim()
-
-  try {
-    await resend.emails.send({
-      from: getFromEmail(booking.site_url),
-      to: adminEmail,
-      subject: `Remaining Balance Charged: ${booking.customer_name} - ${booking.booking_details?.trip_title || 'Golf Trip'}`,
-      text: adminEmailContent,
-    })
-  } catch (error) {
-    console.error('[v0] Error sending admin notification:', error)
   }
 }
 

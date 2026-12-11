@@ -20,6 +20,14 @@ export async function cardFeePercentForPaymentMethod(
   bookingPercent: number,
 ): Promise<number> {
   const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId)
+  return cardFeePercentForMethod(paymentMethod, bookingPercent)
+}
+
+/** cardFeePercentForPaymentMethod() for a payment method already retrieved. */
+export function cardFeePercentForMethod(
+  paymentMethod: Stripe.PaymentMethod,
+  bookingPercent: number,
+): number {
   if (paymentMethod.type !== 'card') return 0
   const address = paymentMethod.billing_details?.address
   return cardFeePercentFor(

@@ -194,6 +194,9 @@ with `Bearer ${CRON_SECRET}`: `/api/cron/charge-remaining-balance` (08:00 UTC) a
 `/api/cron/send-payment-reminders` (09:00 UTC). Both process bookings from all three sites, so
 they resolve the sender and links from each row's `site_url` (migration `053`) rather than from
 their own deployment — pass it through as `getFromEmail(booking.site_url)`.
+Admin → Payments' *Charge now* (`/api/admin/bookings/[id]/charge-balance`) bills a balance to the
+saved payment method at once through the cron's own charge in `lib/balance-charge.ts` — same
+request and per-booking-per-day idempotency key, so the two can't double-charge; keep both on it.
 Customers can ask for a Twilio SMS payment link at checkout (`app/actions/send-payment-link.ts`);
 it points at `/pay/[id]` (id = the pending `stripe_bookings` row), where `/api/pay/[id]/checkout`
 creates a bank-transfer session and `/api/pay/[id]/card` takes card payments.
