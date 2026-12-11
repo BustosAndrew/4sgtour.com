@@ -15,7 +15,8 @@ import type { ProRecommendedRegion } from '@/lib/types/database'
 // Trips are listed here by answering "Yes" on the first step of the admin
 // trip create / edit forms, which sets trips.pro_recommended_region
 // (migration 064). Each card opens the trip's normal page, /trips/[slug].
-// A region with no trips yet keeps placeholder cards. Still planned: an
+// The page is rendered per request, so a trip shows up as soon as it is saved;
+// a region with no trips shows an empty state. Still planned: an
 // API-key-authenticated route exposing the same list to a partner site in
 // Korea.
 
@@ -51,9 +52,6 @@ const REGIONS = [
   { key: 'americas', image: '/images/na4.png' },
 ] as const
 
-// Placeholder cards per region until real packages exist.
-const PLACEHOLDER_COUNT = 3
-
 export default async function ProRecommendedPage() {
   const t = await getServerTranslations('proRecommended')
   const tCard = await getServerTranslations('tripCard')
@@ -71,7 +69,7 @@ export default async function ProRecommendedPage() {
     .neq('is_custom', true)
     .order('created_at', { ascending: false })
   if (error) {
-    // Most likely migration 064 hasn't run: show the placeholders.
+    // Most likely migration 064 hasn't run: every region shows as empty.
     console.error('[pro-recommended] Could not load trips:', error)
   }
   const trips = (data ?? []) as unknown as ProTrip[]
@@ -242,137 +240,104 @@ export default async function ProRecommendedPage() {
                     className="text-[#735c38] leading-relaxed"
                     style={{ fontFamily: 'var(--font-body)' }}
                   >
-                    {regionTrips.length > 0
-                      ? t('categoryDescriptionListed')
-                      : t('categoryDescription')}
+                    {t('categoryDescription')}
                   </p>
                 </div>
 
-                {/* Trip cards; placeholders until the region has trips */}
-                <div className="mt-12 md:mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-                  {regionTrips.map((trip) => {
-                    const title = getLocalizedField(
-                      trip,
-                      'title',
-                      locale,
-                    ) as string
-                    const location = getLocalizedField(
-                      trip,
-                      'location',
-                      locale,
-                    ) as string
-                    const price = tripPrice(trip)
-                    return (
-                      <Link
-                        key={trip.id}
-                        href={`/trips/${trip.slug}`}
-                        className="group flex flex-col border border-[#735c38]/15 bg-white transition-shadow hover:shadow-md"
-                      >
-                        <div className="relative aspect-[4/3] overflow-hidden bg-[#f4f1e6] flex items-center justify-center">
-                          {trip.courses_photo_url ? (
-                            <Image
-                              src={trip.courses_photo_url}
-                              alt={title}
-                              fill
-                              className="object-cover transition-transform duration-500 group-hover:scale-105"
-                              sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-                            />
-                          ) : (
-                            <Flag
-                              aria-hidden="true"
-                              strokeWidth={1}
-                              className="h-10 w-10 text-[#735c38]/40"
-                            />
-                          )}
-                        </div>
-                        <div className="p-6 flex flex-col flex-1">
-                          <p
-                            className="text-[#735c38] text-xs font-semibold uppercase tracking-[0.2em] mb-2"
-                            style={{ fontFamily: 'var(--font-body)' }}
-                          >
-                            {location}
-                          </p>
-                          <h3
-                            className="text-2xl text-[#22333b]"
-                            style={{ fontFamily: 'var(--font-display)' }}
-                          >
-                            {title}
-                          </h3>
-                          <div className="mt-auto pt-6">
-                            <div className="border-t border-[#735c38]/15 pt-4 flex items-center justify-between gap-4">
-                              <span
-                                className="text-[#22333b] group-hover:text-[#735c38] text-sm font-semibold uppercase tracking-[0.15em] transition-colors"
-                                style={{ fontFamily: 'var(--font-body)' }}
-                              >
-                                {t('viewDetails')}
-                                <CtaChevron className="ml-1.5" />
-                              </span>
-                              {price !== null && (
+                {regionTrips.length === 0 ? (
+                  <div className="mt-12 md:mt-16 border border-dashed border-[#735c38]/30 bg-[#fffff8] px-6 py-14 md:py-20 flex flex-col items-center text-center">
+                    <Flag
+                      aria-hidden="true"
+                      strokeWidth={1}
+                      className="h-10 w-10 text-[#735c38]/40 mb-4"
+                    />
+                    <p
+                      className="text-[#735c38] leading-relaxed max-w-md"
+                      style={{ fontFamily: 'var(--font-body)' }}
+                    >
+                      {t('noToursYet')}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-12 md:mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+                    {regionTrips.map((trip) => {
+                      const title = getLocalizedField(
+                        trip,
+                        'title',
+                        locale,
+                      ) as string
+                      const location = getLocalizedField(
+                        trip,
+                        'location',
+                        locale,
+                      ) as string
+                      const price = tripPrice(trip)
+                      return (
+                        <Link
+                          key={trip.id}
+                          href={`/trips/${trip.slug}`}
+                          className="group flex flex-col border border-[#735c38]/15 bg-white transition-shadow hover:shadow-md"
+                        >
+                          <div className="relative aspect-[4/3] overflow-hidden bg-[#f4f1e6] flex items-center justify-center">
+                            {trip.courses_photo_url ? (
+                              <Image
+                                src={trip.courses_photo_url}
+                                alt={title}
+                                fill
+                                className="object-cover transition-transform duration-500 group-hover:scale-105"
+                                sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+                              />
+                            ) : (
+                              <Flag
+                                aria-hidden="true"
+                                strokeWidth={1}
+                                className="h-10 w-10 text-[#735c38]/40"
+                              />
+                            )}
+                          </div>
+                          <div className="p-6 flex flex-col flex-1">
+                            <p
+                              className="text-[#735c38] text-xs font-semibold uppercase tracking-[0.2em] mb-2"
+                              style={{ fontFamily: 'var(--font-body)' }}
+                            >
+                              {location}
+                            </p>
+                            <h3
+                              className="text-2xl text-[#22333b]"
+                              style={{ fontFamily: 'var(--font-display)' }}
+                            >
+                              {title}
+                            </h3>
+                            <div className="mt-auto pt-6">
+                              <div className="border-t border-[#735c38]/15 pt-4 flex items-center justify-between gap-4">
                                 <span
-                                  className="text-[#22333b] text-lg font-semibold whitespace-nowrap"
+                                  className="text-[#22333b] group-hover:text-[#735c38] text-sm font-semibold uppercase tracking-[0.15em] transition-colors"
                                   style={{ fontFamily: 'var(--font-body)' }}
                                 >
-                                  {trip.show_from_price && (
-                                    <span className="text-xs font-semibold text-[#735c38] mr-1">
-                                      {tCard('from')}
-                                    </span>
-                                  )}
-                                  ${price.toFixed(2)}
+                                  {t('viewDetails')}
+                                  <CtaChevron className="ml-1.5" />
                                 </span>
-                              )}
+                                {price !== null && (
+                                  <span
+                                    className="text-[#22333b] text-lg font-semibold whitespace-nowrap"
+                                    style={{ fontFamily: 'var(--font-body)' }}
+                                  >
+                                    {trip.show_from_price && (
+                                      <span className="text-xs font-semibold text-[#735c38] mr-1">
+                                        {tCard('from')}
+                                      </span>
+                                    )}
+                                    ${price.toFixed(2)}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </Link>
-                    )
-                  })}
-                  {regionTrips.length === 0 &&
-                    Array.from({ length: PLACEHOLDER_COUNT }).map((_, n) => (
-                      <article
-                        key={n}
-                        className="flex flex-col border border-[#735c38]/15 bg-white"
-                      >
-                        <div className="relative aspect-[4/3] bg-[#f4f1e6] flex items-center justify-center">
-                          <Flag
-                            aria-hidden="true"
-                            strokeWidth={1}
-                            className="h-10 w-10 text-[#735c38]/40"
-                          />
-                          <span
-                            className="absolute top-4 left-4 bg-white text-[#735c38] text-[11px] font-semibold uppercase tracking-[0.2em] px-3 py-1.5"
-                            style={{ fontFamily: 'var(--font-body)' }}
-                          >
-                            {t('comingSoon')}
-                          </span>
-                        </div>
-                        <div className="p-6 flex flex-col flex-1">
-                          <p
-                            className="text-[#735c38] text-xs font-semibold uppercase tracking-[0.2em] mb-2"
-                            style={{ fontFamily: 'var(--font-body)' }}
-                          >
-                            {t('placeholderLocation')}
-                          </p>
-                          <h3
-                            className="text-2xl text-[#22333b]"
-                            style={{ fontFamily: 'var(--font-display)' }}
-                          >
-                            {t('placeholderTitle')}
-                          </h3>
-                          <div className="mt-auto pt-6">
-                            <div className="border-t border-[#735c38]/15 pt-4">
-                              <span
-                                className="text-[#22333b]/40 text-sm font-semibold uppercase tracking-[0.15em]"
-                                style={{ fontFamily: 'var(--font-body)' }}
-                              >
-                                {t('viewDetails')}
-                                <CtaChevron className="ml-1.5" />
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </article>
-                    ))}
-                </div>
+                        </Link>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </section>
           )

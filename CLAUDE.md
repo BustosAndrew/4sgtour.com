@@ -505,8 +505,8 @@ required question on new trips — which sets `trips.pro_recommended_region` (`e
 - The partner feed (`/api/v1/trips/latest`) **does** include them, by the user's decision
   (2026-12-09) — don't add the filter there.
 - Admin → Courses labels listed trips ("Pro-Recommended · Europe") and has a Pro-Recommended filter.
-- A region with no trips keeps the placeholder cards; if the column can't be read (`064` not run)
-  both regions do.
+- The page is rendered per request, so a trip appears as soon as it is saved. A region with no
+  trips shows an empty state (no placeholder cards); so do both if the column can't be read.
 - The `.de` / `.at` repos have no page, question or label, but they share the database, and their
   destination listings filter on the column too (2026-12-09), so a listed trip is hidden from every
   site's listings. Their trip routes only write the fields they send, so editing a trip there
