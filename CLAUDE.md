@@ -259,8 +259,10 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   itinerary days) — **a new translatable trip column or child table must be added there**, or
   "Translate all" silently skips it. Missing fields are packed into model calls of ≤ 4000
   characters / 40 items (dropped keys retried one by one); arrays are written all or nothing.
-  The route stops starting trips after 200 s of its 300 s limit and tells the admin to click
-  again, which resumes where it stopped — a first run over every trip takes several clicks.
+  The route stops starting trips after 200 s of its 300 s limit and reports `remaining`; the
+  admin page ([components/admin/admin-courses.tsx](components/admin/admin-courses.tsx)) then
+  calls it again by itself, run after run, until nothing is left or a run gets nothing done
+  (max 20 runs). It runs from the browser, so the tab has to stay open.
   It used to `fetch()` the admin-only `/api/translate*` routes without the admin's cookies,
   so every call got a 403 and it copied the English into `highlights_ko`/`_de`. An array whose
   every item equals the English is therefore treated as untranslated, both there and in the

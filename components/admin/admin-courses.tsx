@@ -138,13 +138,21 @@ export function AdminCourses({
     setIsTranslating(true)
     setTranslateResult(null)
     setTranslateProgress(null)
-    try {
+
+    // One server run fits ~200 s of work, so the job is split into runs: each
+    // picks up only what's still missing, and we start the next one as soon as
+    // a run ends with trips left. Stops when nothing is left, or when a run
+    // gets nothing done (a field that keeps failing can't loop forever).
+    type RunResult = { total: number; translated: number; errors: number; remaining: number }
+    const runOnce = async (
+      onProgress: (completed: number, runTotal: number) => void,
+    ): Promise<{ message: string; results: RunResult; progressed: boolean }> => {
       const response = await fetch("/api/admin/translate-trips", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ languages }),
       })
-      
+
       if (!response.ok) {
         const contentType = response.headers.get("content-type")
         if (contentType?.includes("application/json")) {
@@ -155,49 +163,93 @@ export function AdminCourses({
         }
       }
 
-      // Check if response is SSE or JSON (for "already translated" case)
+      // JSON when nothing is left to translate, otherwise an event stream.
       const contentType = response.headers.get("content-type")
       if (contentType?.includes("application/json")) {
         const data = await response.json()
-        if (data.type === "complete") {
-          setTranslateResult(data.message)
-        }
-        return
+        return { message: data.message, results: data.results, progressed: false }
       }
 
       const reader = response.body?.getReader()
+      if (!reader) throw new Error("No response body")
       const decoder = new TextDecoder()
-
-      if (!reader) {
-        throw new Error("No response body")
-      }
+      let buffer = ""
+      let completed = 0
+      let runTotal = 0
+      let final: { message: string; results: RunResult } | null = null
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
-
-        const chunk = decoder.decode(value)
-        const lines = chunk.split("\n")
-        
+        // An event can be split across chunks: only parse complete lines.
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split("\n")
+        buffer = lines.pop() ?? ""
         for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            try {
-              const data = JSON.parse(line.slice(6))
-              if (data.type === "progress") {
-                setTranslateProgress({
-                  completed: data.completed,
-                  total: data.total,
-                  message: data.message
-                })
-              } else if (data.type === "complete") {
-                setTranslateResult(data.message)
-                setTranslateProgress(null)
-              }
-            } catch (e) {
-              // Ignore parse errors
+          if (!line.startsWith("data: ")) continue
+          try {
+            const data = JSON.parse(line.slice(6))
+            if (data.type === "progress") {
+              completed = data.completed
+              runTotal = data.total
+              onProgress(completed, runTotal)
+            } else if (data.type === "complete") {
+              final = { message: data.message, results: data.results }
             }
+          } catch {
+            // Ignore malformed lines
           }
         }
+      }
+
+      if (final) {
+        return { ...final, progressed: final.results.translated > 0 }
+      }
+      // The run was cut off before it could report (e.g. the function timed
+      // out). Whatever it saved stays saved; the next run carries on.
+      return {
+        message: "The run stopped before it finished.",
+        results: { total: runTotal, translated: completed, errors: 0, remaining: Math.max(runTotal - completed, 1) },
+        progressed: completed > 0,
+      }
+    }
+
+    try {
+      const MAX_RUNS = 20
+      let firstTotal = 0
+      let translatedOverall = 0
+      let last: Awaited<ReturnType<typeof runOnce>> | null = null
+
+      for (let run = 1; run <= MAX_RUNS; run++) {
+        last = await runOnce((completed, runTotal) => {
+          if (run === 1) firstTotal = runTotal
+          // Trips finished in earlier runs no longer appear in this run's total.
+          const done = Math.max(firstTotal - runTotal, 0) + completed
+          setTranslateProgress({
+            completed: done,
+            total: firstTotal,
+            message:
+              run === 1
+                ? `Translating trips... (${done}/${firstTotal})`
+                : `Translating trips, part ${run}... (${done}/${firstTotal}) — keep this page open`,
+          })
+        })
+        translatedOverall += last.results.translated
+        const { remaining, errors } = last.results
+        if (remaining === 0 && errors === 0) break // all done
+        if (!last.progressed) break // nothing moved: stop rather than loop
+      }
+
+      if (!last) return
+      const { remaining, errors } = last.results
+      if (remaining === 0 && errors === 0) {
+        setTranslateResult(
+          translatedOverall > 0 ? `Done: translated ${translatedOverall} trips. Every trip is now fully translated.` : last.message,
+        )
+      } else {
+        setTranslateResult(
+          `Stopped: translated ${translatedOverall} trips, but ${remaining + errors} still have fields that could not be translated. ${last.message}`,
+        )
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Failed to connect to translation service"

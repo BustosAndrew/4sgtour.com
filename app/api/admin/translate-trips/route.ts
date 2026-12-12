@@ -14,8 +14,9 @@ import { loadTranslationWork, translateTrip, type Lang } from "@/lib/translate-a
 // columns.
 //
 // All trips don't fit in one function run, so the route stops starting new
-// trips shortly before the time limit and says how many are left. Running it
-// again continues where it stopped, because only missing fields are picked.
+// trips shortly before the time limit and says how many are left. The admin
+// page (components/admin/admin-courses.tsx) then calls it again, which
+// continues where it stopped, because only missing fields are picked.
 
 export const maxDuration = 300
 
@@ -110,7 +111,8 @@ export async function POST(request: Request) {
 
         let message: string
         if (results.remaining > 0) {
-          message = `Translated ${completed} of ${totalTrips} trips to ${langNames} — the rest didn't fit in one run. Click "Translate all" again to continue where it stopped (${results.remaining} trips left).`
+          // The admin page starts the next run by itself when remaining > 0.
+          message = `Translated ${completed} of ${totalTrips} trips to ${langNames} — the rest didn't fit in one run (${results.remaining} trips left for the next run).`
         } else if (results.errors > 0) {
           message = `Translated ${results.translated} of ${totalTrips} trips to ${langNames}; ${results.errors} had fields that could not be translated — run it again to retry them.`
         } else {
