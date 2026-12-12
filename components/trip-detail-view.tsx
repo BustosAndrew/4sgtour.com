@@ -101,14 +101,14 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The trip's refund policy in a short scrolling box, as on the old trip page. */
+/** The trip's refund policy, the last section of the page. */
 function RefundPolicy({ title, text }: { title: string; text: string }) {
   return (
     <div>
       <SectionHeading>{title}</SectionHeading>
       <hr className="mt-3 border-[#d5d0c7]" />
       <p
-        className="mt-4 max-h-[7.5rem] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-[#735c38]/70 sm:text-base"
+        className="mt-4 whitespace-pre-wrap text-sm leading-relaxed text-[#735c38]/70 sm:text-base"
         style={body}
       >
         {text}
@@ -488,24 +488,13 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
               </div>
             </div>
 
-            {/* Refund Policy — below xl, right after the packages (the
-                right-hand column below takes over on wide screens). */}
+            {/* Refund Policy — at the very bottom, after the packages. */}
             {trip.refundPolicy && (
-              <div className="mt-12 xl:hidden">
+              <div className="mt-12">
                 <RefundPolicy text={trip.refundPolicy} title={t('refundPolicy')} />
               </div>
             )}
           </div>
-
-          {/* Refund Policy — right-hand column on wide screens, where the old
-              trip page kept it. */}
-          {trip.refundPolicy && (
-            <aside className="hidden xl:block xl:w-72 xl:shrink-0">
-              <div className="sticky top-28 mr-12">
-                <RefundPolicy text={trip.refundPolicy} title={t('refundPolicy')} />
-              </div>
-            </aside>
-          )}
         </div>
       </section>
     </div>

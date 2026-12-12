@@ -496,9 +496,9 @@ server. Change fee tiers there and in the Terms copy together.
 `/trips/[slug]` ([components/trip-detail-view.tsx](components/trip-detail-view.tsx)) follows the
 tournament event page's layout (decided 2026-12-12, after feedback that the old overview looked
 too basic): hero, an "On This Page" sidebar, intro, gallery, Trip Highlights, Golf Courses, a
-Travel Itinerary accordion, What's Included / Not Included, Accommodations and Packages. Sections
-with no data are left out. The refund policy stays in a right-hand column on wide screens, as on
-the old page, by the user's decision (2026-12-12). Below `xl` it follows Packages.
+Travel Itinerary accordion, What's Included / Not Included, Accommodations, Packages and, at the
+very bottom, the refund policy (the user's decision, 2026-12-12 — after briefly keeping it in a
+right-hand column as on the old page). Sections with no data are left out.
 
 - Its fields come from migration `065`: `trips.overview_intro`, `trip_includes` and
   `trip_excludes` (`text[]`, each with `_ko`/`_de`) and the `trip_itinerary_days` table (title +
