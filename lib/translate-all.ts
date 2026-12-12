@@ -1,6 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { translateFields } from '@/lib/translate-text'
-import { runWithConcurrency } from '@/lib/run-with-concurrency'
+import { runTranslationJob, type JobUnit, type Translator } from '@/lib/translate-job'
 
 /**
  * The work behind the two "Translate all" buttons on Admin → Courses
@@ -16,8 +15,7 @@ import { runWithConcurrency } from '@/lib/run-with-concurrency'
 
 export type Lang = 'ko' | 'de'
 
-/** The model call; translateFields() unless a caller substitutes one. */
-export type Translator = typeof translateFields
+export type { Translator }
 
 export type TranslationConfig = {
   /** The parent table, e.g. 'trips'. */
@@ -78,19 +76,7 @@ export const TOURNAMENT_EVENT_TRANSLATION: TranslationConfig = {
   },
 }
 
-const AI_CONCURRENCY = 3 // model calls in parallel per row
-const BATCH_CHARS = 4000 // source characters per model call
-const BATCH_ITEMS = 40
-
 export type ChildRows = Record<string, any[]> // table → child rows of one parent
-
-/** Where a translated value goes. */
-type Target =
-  | { kind: 'text'; column: string }
-  | { kind: 'array'; column: string; index: number }
-  | { kind: 'child'; table: string; id: string; column: string }
-
-export type TranslationUnit = { target: Target; text: string; fieldType: string; lang: Lang }
 
 const has = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0
 const items = (v: unknown): string[] => (Array.isArray(v) ? v.filter(has) : [])
@@ -114,81 +100,32 @@ export function missingUnits(
   row: any,
   children: ChildRows,
   languages: Lang[],
-): TranslationUnit[] {
-  const units: TranslationUnit[] = []
+): JobUnit[] {
+  const units: JobUnit[] = []
+  const parent = { table: config.table, id: row.id as string }
   for (const lang of languages) {
     for (const [column, fieldType] of Object.entries(config.textFields)) {
       if (has(row[column]) && !has(row[`${column}_${lang}`])) {
-        units.push({ target: { kind: 'text', column }, text: row[column], fieldType, lang })
+        units.push({ ...parent, column: `${column}_${lang}`, text: row[column], fieldType, lang, label: column })
       }
     }
     for (const [column, fieldType] of Object.entries(config.arrayFields)) {
       if (!arrayMissing(row[column], row[`${column}_${lang}`])) continue
       items(row[column]).forEach((text, index) =>
-        units.push({ target: { kind: 'array', column, index }, text, fieldType, lang }),
+        units.push({ ...parent, column: `${column}_${lang}`, index, text, fieldType, lang, label: column }),
       )
     }
     for (const [table, { columns }] of Object.entries(config.children)) {
       for (const child of children[table] || []) {
         for (const [column, fieldType] of Object.entries(columns)) {
           if (has(child[column]) && !has(child[`${column}_${lang}`])) {
-            units.push({
-              target: { kind: 'child', table, id: child.id, column },
-              text: child[column],
-              fieldType,
-              lang,
-            })
+            units.push({ table, id: child.id, column: `${column}_${lang}`, text: child[column], fieldType, lang, label: table })
           }
         }
       }
     }
   }
   return units
-}
-
-/** Packs units of one language into model calls under the size budget. */
-function pack(units: TranslationUnit[]): TranslationUnit[][] {
-  const batches: TranslationUnit[][] = []
-  let current: TranslationUnit[] = []
-  let chars = 0
-  for (const unit of units) {
-    if (current.length > 0 && (chars + unit.text.length > BATCH_CHARS || current.length >= BATCH_ITEMS)) {
-      batches.push(current)
-      current = []
-      chars = 0
-    }
-    current.push(unit)
-    chars += unit.text.length
-  }
-  if (current.length > 0) batches.push(current)
-  return batches
-}
-
-/** One model call for a batch; keys it dropped are retried one by one. */
-async function translateBatch(
-  batch: TranslationUnit[],
-  translate: Translator,
-): Promise<Map<TranslationUnit, string>> {
-  const lang = batch[0].lang
-  const fields = batch.map((u, i) => ({ field: `f${i}`, text: u.text, fieldType: u.fieldType }))
-  const out = new Map<TranslationUnit, string>()
-  const first = await translate({ fields, targetLanguage: lang, sourceLanguage: 'en' })
-  for (const [key, value] of Object.entries(first.translations)) out.set(batch[Number(key.slice(1))], value)
-  const retries = first.missingKeys.map((key) => async () => {
-    const unit = batch[Number(key.slice(1))]
-    try {
-      const retry = await translate({
-        fields: [{ field: 'f0', text: unit.text, fieldType: unit.fieldType }],
-        targetLanguage: lang,
-        sourceLanguage: 'en',
-      })
-      if (retry.translations.f0) out.set(unit, retry.translations.f0)
-    } catch (e) {
-      console.error('[translate-all] Retry failed:', e)
-    }
-  })
-  await runWithConcurrency(retries, AI_CONCURRENCY)
-  return out
 }
 
 /** Translates and saves everything missing on one row. True if all of it worked. */
@@ -198,65 +135,16 @@ export async function translateRow(
   children: ChildRows,
   supabase: SupabaseClient,
   languages: Lang[],
-  translate: Translator = translateFields,
+  translate?: Translator,
 ): Promise<boolean> {
   const units = missingUnits(config, row, children, languages)
-  const batches = languages.flatMap((lang) => pack(units.filter((u) => u.lang === lang)))
-
-  const results = await runWithConcurrency(
-    batches.map((batch) => () =>
-      translateBatch(batch, translate).catch((e) => {
-        console.error(`[translate-all] ${config.table} ${row.id}: a batch failed:`, e)
-        return new Map<TranslationUnit, string>()
-      }),
-    ),
-    AI_CONCURRENCY,
-  )
-  const translated = new Map<TranslationUnit, string>()
-  for (const map of results) for (const [unit, value] of map) translated.set(unit, value)
-
-  let ok = translated.size === units.length
-  const rowUpdates: Record<string, unknown> = {}
-  const childUpdates = new Map<string, { table: string; id: string; values: Record<string, string> }>()
-
-  for (const lang of languages) {
-    const mine = units.filter((u) => u.lang === lang)
-    for (const unit of mine) {
-      const value = translated.get(unit)
-      if (!value) continue
-      const t = unit.target
-      if (t.kind === 'text') rowUpdates[`${t.column}_${lang}`] = value
-      if (t.kind === 'child') {
-        const key = `${t.table}:${t.id}`
-        const entry = childUpdates.get(key) || { table: t.table, id: t.id, values: {} }
-        entry.values[`${t.column}_${lang}`] = value
-        childUpdates.set(key, entry)
-      }
-    }
-    // Arrays all or nothing: a partial array would misalign with the English.
-    for (const column of Object.keys(config.arrayFields)) {
-      const parts = mine.filter((u) => u.target.kind === 'array' && u.target.column === column)
-      if (parts.length === 0) continue
-      const list = parts.map((u) => translated.get(u))
-      if (list.every(has)) rowUpdates[`${column}_${lang}`] = list
-    }
-  }
-
-  if (Object.keys(rowUpdates).length > 0) {
-    const { error } = await supabase.from(config.table).update(rowUpdates).eq('id', row.id)
-    if (error) {
-      console.error(`[translate-all] Error updating ${config.table} ${row.id}:`, error)
-      ok = false
-    }
-  }
-  for (const { table, id, values } of childUpdates.values()) {
-    const { error } = await supabase.from(table).update(values).eq('id', id)
-    if (error) {
-      console.error(`[translate-all] Error updating ${table} ${id}:`, error)
-      ok = false
-    }
-  }
-  return ok
+  const result = await runTranslationJob(units, {
+    supabase,
+    sourceLanguage: 'en',
+    translate,
+    logPrefix: `[translate-all] ${config.table} ${row.id}:`,
+  })
+  return result.failed.length === 0 && result.notReached.length === 0
 }
 
 /** All rows of a table (PostgREST returns at most 1000 per request). */

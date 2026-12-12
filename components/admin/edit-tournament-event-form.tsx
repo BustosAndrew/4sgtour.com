@@ -395,13 +395,16 @@ export function EditTournamentEventForm({
             } else if (streamEvent.type === "progress") {
               setTranslateProgress({ done: streamEvent.done, total: streamEvent.total, label: streamEvent.label || "" })
             } else if (streamEvent.type === "complete") {
-              const partial = streamEvent.applied < streamEvent.requested
+              // The server sends `success` / `partial` / `message` (and
+              // `fieldsUpdated` / `fieldsRequested`); this used to read
+              // `applied` / `requested`, which it never sent.
+              const partial = !!streamEvent.partial
               setTranslateResult({
-                success: true,
+                success: streamEvent.success ?? !partial,
                 partial,
-                message: partial
-                  ? `Translated ${streamEvent.applied} of ${streamEvent.requested} fields. Some fields may need manual review.`
-                  : `Successfully translated ${streamEvent.applied} fields.`,
+                message:
+                  streamEvent.message ||
+                  `Translated ${streamEvent.fieldsUpdated ?? 0} of ${streamEvent.fieldsRequested ?? 0} fields.`,
               })
               
               // Re-fetch the event to populate translated fields in the form

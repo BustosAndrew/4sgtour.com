@@ -1,8 +1,7 @@
 import { createClient } from "@/lib/supabase/server"
 import { getUserType } from "@/lib/supabase/get-user-type"
 
-import { runWithConcurrency } from "@/lib/run-with-concurrency"
-import { translateFields } from "@/lib/translate-text"
+import { runTranslationJob, type JobUnit } from "@/lib/translate-job"
 import {
   countUnits,
   createShouldTranslate,
@@ -11,16 +10,23 @@ import {
   suffixFor,
   type ShouldTranslate,
 } from "@/lib/translation-dirty"
+import { translationJobMessage } from "@/lib/translation-job-message"
 
-// Translation jobs fan out into many AI Gateway calls (per language,
-// per itinerary day, per pricing tier). The default function timeout
-// is too short, so bump it. Vercel will cap to whatever the plan supports.
+// The per-event Translate dialog. Collects every field that needs
+// translating — the event's own fields and lists, itinerary days and pricing
+// tiers — and hands them to runTranslationJob() (lib/translate-job.ts), which
+// packs them into a few large model calls run in parallel and saves the
+// results.
+//
+// It used to make one model call per long field, language after language,
+// and when the model dropped a field it saved the source text in its place —
+// English in the _ko / _de column, which then counted as translated and was
+// never redone. A field the model drops is now left for the next run.
 export const maxDuration = 300
 
-// Max simultaneous AI Gateway requests in flight at once. Keep this
-// low so we never burst into a 429 rate-limit response when an event
-// has many itinerary days or two target languages.
-const AI_CONCURRENCY = 3
+// Stop starting model calls after this, so the run always gets to save and
+// report before the function is killed.
+const STOP_STARTING_AFTER_MS = 230_000
 
 const LANGUAGE_NAMES: Record<string, string> = {
   en: "English",
@@ -28,12 +34,24 @@ const LANGUAGE_NAMES: Record<string, string> = {
   de: "German",
 }
 
-type FieldPayload = { field: string; text: string; fieldType: string }
+const SIMPLE_FIELDS: { key: string; fieldType: string; label: string }[] = [
+  { key: "title", fieldType: "title", label: "Title" },
+  { key: "location", fieldType: "location", label: "Location" },
+  { key: "duration", fieldType: "description", label: "Duration" },
+]
+const ARRAY_FIELDS: { key: string; fieldType: string; label: string }[] = [
+  { key: "description", fieldType: "description", label: "Description" },
+  { key: "trip_highlights", fieldType: "highlight", label: "Highlights" },
+  { key: "travel_itinerary", fieldType: "itinerary", label: "Travel itinerary" },
+  { key: "includes", fieldType: "item", label: "Includes" },
+  { key: "excludes", fieldType: "item", label: "Excludes" },
+]
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const startedAt = Date.now()
   const { id } = await params
   const supabase = await createClient()
   const userType = await getUserType()
@@ -115,87 +133,61 @@ export async function POST(
     })
   }
 
-  const sourceSuffix = sourceLanguage === "en" ? "" : `_${sourceLanguage}`
+  const sourceSuffix = suffixFor(sourceLanguage)
 
-  const SIMPLE_FIELDS: { key: string; fieldType: string }[] = [
-    { key: "title", fieldType: "title" },
-    { key: "location", fieldType: "location" },
-    { key: "duration", fieldType: "description" },
-  ]
-  const ARRAY_FIELDS: { key: string; fieldType: string; long?: boolean }[] = [
-    { key: "description", fieldType: "description", long: true },
-    { key: "trip_highlights", fieldType: "highlight" },
-    { key: "travel_itinerary", fieldType: "itinerary", long: true },
-    { key: "includes", fieldType: "item" },
-    { key: "excludes", fieldType: "item" },
-  ]
-
-  const isNonEmpty = (v: unknown): v is string =>
-    typeof v === "string" && v.trim().length > 0
-
-  // One predicate per target language, shared by the pre-count below and
-  // the execution pass further down. Both MUST ask the same question about
-  // the same field — counting one set and translating another is what
-  // leaves the progress bar stranded short of 100%.
-  const shouldTranslateFor = new Map<string, ShouldTranslate>()
-  for (const targetLang of validTargets) {
-    shouldTranslateFor.set(
-      targetLang,
-      createShouldTranslate({
-        force,
-        stale: createStaleCheck(changedFields, sourceLanguage, targetLang),
-      }),
-    )
-  }
-
-  // Child rows get their base field name qualified with the table, so a
-  // change to the event's own `title` cannot mark every itinerary day
-  // title stale as well.
-  const dayFieldKey = (field: string) => `itinerary_days.${field}`
-  const tierFieldKey = (field: string) => `pricing_tiers.${field}`
-
-  // Pre-count the work the run will actually do. Fields that already carry
-  // a good translation are counted separately so the "nothing to do" case
-  // can tell "no source content" apart from "already up to date".
-  let totalRequested = 0
+  // Everything this run will translate, plus how many fields were skipped
+  // because they already carry a good translation (so "nothing to do" can
+  // tell "no source content" apart from "already up to date").
+  // Child rows' dirty-check keys are qualified (`itinerary_days.title`), so a
+  // change to the event's own `title` cannot mark every day title stale.
+  const units: JobUnit[] = []
   let skippedUpToDate = 0
   for (const targetLang of validTargets) {
     const targetSuffix = suffixFor(targetLang)
-    const should = shouldTranslateFor.get(targetLang)!
+    const should: ShouldTranslate = createShouldTranslate({
+      force,
+      stale: createStaleCheck(changedFields, sourceLanguage, targetLang),
+    })
 
-    const count = (base: string, sourceValue: unknown, targetValue: unknown) => {
-      const units = countUnits(sourceValue)
-      if (units === 0) return
-      if (should(base, sourceValue, targetValue)) totalRequested += units
-      else skippedUpToDate += units
+    // Adds a field's units, or counts it as up to date.
+    const consider = (
+      dirtyKey: string,
+      table: string,
+      rowId: string,
+      column: string,
+      sourceValue: unknown,
+      targetValue: unknown,
+      fieldType: string,
+      label: string,
+    ) => {
+      const count = countUnits(sourceValue)
+      if (count === 0) return
+      if (!should(dirtyKey, sourceValue, targetValue)) {
+        skippedUpToDate += count
+        return
+      }
+      const base = { lang: targetLang, fieldType, label, table, id: rowId, column: `${column}${targetSuffix}` }
+      if (Array.isArray(sourceValue)) {
+        sourceValue
+          .filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+          .forEach((text, index) => units.push({ ...base, text, index }))
+      } else {
+        units.push({ ...base, text: sourceValue as string })
+      }
     }
 
-    for (const { key } of SIMPLE_FIELDS) {
-      count(key, event[`${key}${sourceSuffix}`], event[`${key}${targetSuffix}`])
-    }
-    for (const { key } of ARRAY_FIELDS) {
-      count(key, event[`${key}${sourceSuffix}`], event[`${key}${targetSuffix}`])
+    for (const { key, fieldType, label } of [...SIMPLE_FIELDS, ...ARRAY_FIELDS]) {
+      consider(key, "tournament_events", id, key, event[`${key}${sourceSuffix}`], event[`${key}${targetSuffix}`], fieldType, label)
     }
     for (const day of itineraryDays || []) {
-      count(
-        dayFieldKey("title"),
-        day[`title${sourceSuffix}`],
-        day[`title${targetSuffix}`],
-      )
-      count(
-        dayFieldKey("content"),
-        day[`content${sourceSuffix}`],
-        day[`content${targetSuffix}`],
-      )
+      consider("itinerary_days.title", "tournament_event_itinerary_days", day.id, "title", day[`title${sourceSuffix}`], day[`title${targetSuffix}`], "title", "Itinerary day")
+      consider("itinerary_days.content", "tournament_event_itinerary_days", day.id, "content", day[`content${sourceSuffix}`], day[`content${targetSuffix}`], "description", "Itinerary day")
     }
     for (const tier of pricingTiers || []) {
-      count(
-        tierFieldKey("name"),
-        tier[`name${sourceSuffix}`],
-        tier[`name${targetSuffix}`],
-      )
+      consider("pricing_tiers.name", "tournament_event_pricing_tiers", tier.id, "name", tier[`name${sourceSuffix}`], tier[`name${targetSuffix}`], "title", "Pricing tier")
     }
   }
+  const totalRequested = units.length
 
   const encoder = new TextEncoder()
   const stream = new ReadableStream({
@@ -203,20 +195,8 @@ export async function POST(
       const send = (e: any) =>
         controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"))
 
-      let done = 0
-      let totalApplied = 0
-      const failedFields: string[] = []
-
-      const tick = (units: number, label: string) => {
-        done = Math.min(totalRequested, done + units)
-        send({ type: "progress", done, total: totalRequested, label })
-      }
-
       send({ type: "start", total: totalRequested })
 
-      // Nothing to do — either there is no source content, or (with dirty
-      // checking on) every field is already translated. Those are very
-      // different situations for the admin, so say which one it is.
       if (totalRequested === 0) {
         const sourceName = LANGUAGE_NAMES[sourceLanguage] ?? sourceLanguage
         const upToDate = skippedUpToDate > 0
@@ -236,388 +216,30 @@ export async function POST(
         return
       }
 
-      const callBatch = async (
-        fields: FieldPayload[],
-        targetLang: string,
-      ): Promise<{ translations: Record<string, string>; failed: string[] }> => {
-        if (fields.length === 0) return { translations: {}, failed: [] }
-
-        // Called in-process. This used to POST to `${baseUrl}/api/translate/batch`,
-        // which spent a whole extra function invocation (plus its cold start
-        // and middleware pass) per batch to run code already in this bundle.
-        // `translateFields` throws a TranslationError carrying the same
-        // `status`/`code` the HTTP path used to surface.
-        const doFetch = async (chunk: FieldPayload[]) =>
-          translateFields({
-            fields: chunk,
-            targetLanguage: targetLang,
-            sourceLanguage,
-          })
-
-        const first = await doFetch(fields)
-        const translations: Record<string, string> = { ...(first.translations || {}) }
-        const missing = (first.missingKeys || []).filter((k) => !(k in translations))
-        if (missing.length === 0) return { translations, failed: [] }
-
-        const retryTasks = missing.map((key) => async () => {
-          const original = fields.find((f) => f.field === key)
-          if (!original) return { key, value: null as string | null }
-          try {
-            const r = await doFetch([original])
-            return { key, value: r.translations?.[key] ?? null }
-          } catch (e) {
-            console.error(`[translate-event] Retry failed for ${key}:`, e)
-            return { key, value: null }
-          }
-        })
-        const retried = await runWithConcurrency(retryTasks, AI_CONCURRENCY)
-        const failed: string[] = []
-        for (const { key, value } of retried) {
-          if (value) translations[key] = value
-          else failed.push(key)
-        }
-        return { translations, failed }
-      }
-
-      const wrap = <T,>(
-        label: string,
-        units: number,
-        fn: () => Promise<T>,
-      ): (() => Promise<T>) => async () => {
-        try {
-          const r = await fn()
-          tick(units, label)
-          return r
-        } catch (e) {
-          tick(units, label)
-          throw e
-        }
-      }
-
       try {
-        const updates: Record<string, any> = {}
-        const itineraryDayUpdates: Map<string, Record<string, string>> = new Map()
-        const pricingTierUpdates: Map<string, Record<string, string>> = new Map()
-
-        for (const targetLang of validTargets) {
-          const targetSuffix = targetLang === "en" ? "" : `_${targetLang}`
-          const langName = LANGUAGE_NAMES[targetLang] ?? targetLang
-          const should = shouldTranslateFor.get(targetLang)!
-
-          const shortBatch: FieldPayload[] = []
-          const longBatches: { payloads: FieldPayload[]; label: string }[] = []
-
-          type Apply =
-            | { kind: "simple"; targetField: string }
-            | { kind: "array"; targetArrayKey: string; index: number }
-            | { kind: "itinerary_day"; dayId: string; targetField: string }
-            | { kind: "pricing_tier"; tierId: string; targetField: string }
-          const applyByKey = new Map<string, Apply>()
-
-          // Which fields this run is actually responsible for. The
-          // "fall back to the source text" passes below must only touch
-          // these — without this guard, a field skipped as already-
-          // translated would get overwritten with its source text,
-          // silently replacing good German with English.
-          const inScopeSimple = new Set<string>()
-          const inScopeArrays = new Set<string>()
-          const inScopeDayFields = new Set<string>()
-          const inScopeTierFields = new Set<string>()
-
-          for (const { key, fieldType } of SIMPLE_FIELDS) {
-            const sourceVal = event[`${key}${sourceSuffix}`]
-            if (!should(key, sourceVal, event[`${key}${targetSuffix}`])) continue
-            const fieldKey = `${key}${targetSuffix}`
-            inScopeSimple.add(key)
-            shortBatch.push({ field: fieldKey, text: sourceVal, fieldType })
-            applyByKey.set(fieldKey, { kind: "simple", targetField: fieldKey })
-          }
-
-          for (const { key, fieldType, long } of ARRAY_FIELDS) {
-            const sourceData = event[`${key}${sourceSuffix}`]
-            if (!Array.isArray(sourceData) || sourceData.length === 0) continue
-            // Arrays are rewritten whole, so they are skipped whole too.
-            if (!should(key, sourceData, event[`${key}${targetSuffix}`])) continue
-            inScopeArrays.add(key)
-
-            const items = sourceData
-              .map((text: string, i: number) => ({ text, i }))
-              .filter((x) => isNonEmpty(x.text))
-            if (items.length === 0) continue
-
-            const targetArrayKey = `${key}${targetSuffix}`
-
-            if (long) {
-              for (const { text, i } of items) {
-                const k = `arr_${key}_${i}`
-                applyByKey.set(k, { kind: "array", targetArrayKey, index: i })
-                longBatches.push({
-                  payloads: [{ field: k, text, fieldType }],
-                  label: `${humanize(key)} #${i + 1} (${langName})`,
-                })
-              }
-            } else {
-              for (const { text, i } of items) {
-                const k = `arr_${key}_${i}`
-                applyByKey.set(k, { kind: "array", targetArrayKey, index: i })
-                shortBatch.push({ field: k, text, fieldType })
-              }
-            }
-          }
-
-          if (itineraryDays?.length) {
-            for (const day of itineraryDays) {
-              const daySourceTitle = day[`title${sourceSuffix}`]
-              if (
-                should(
-                  dayFieldKey("title"),
-                  daySourceTitle,
-                  day[`title${targetSuffix}`],
-                )
-              ) {
-                const k = `day_title_${day.id}`
-                inScopeDayFields.add(`${day.id}:title`)
-                shortBatch.push({ field: k, text: daySourceTitle, fieldType: "title" })
-                applyByKey.set(k, {
-                  kind: "itinerary_day",
-                  dayId: day.id,
-                  targetField: `title${targetSuffix}`,
-                })
-              }
-              const daySourceContent = day[`content${sourceSuffix}`]
-              if (
-                should(
-                  dayFieldKey("content"),
-                  daySourceContent,
-                  day[`content${targetSuffix}`],
-                )
-              ) {
-                const k = `day_content_${day.id}`
-                inScopeDayFields.add(`${day.id}:content`)
-                applyByKey.set(k, {
-                  kind: "itinerary_day",
-                  dayId: day.id,
-                  targetField: `content${targetSuffix}`,
-                })
-                longBatches.push({
-                  payloads: [{ field: k, text: daySourceContent, fieldType: "description" }],
-                  label: `Itinerary day (${langName})`,
-                })
-              }
-            }
-          }
-
-          if (pricingTiers?.length) {
-            for (const tier of pricingTiers) {
-              const tierSourceName = tier[`name${sourceSuffix}`]
-              if (
-                should(
-                  tierFieldKey("name"),
-                  tierSourceName,
-                  tier[`name${targetSuffix}`],
-                )
-              ) {
-                const k = `tier_name_${tier.id}`
-                inScopeTierFields.add(tier.id)
-                shortBatch.push({ field: k, text: tierSourceName, fieldType: "title" })
-                applyByKey.set(k, {
-                  kind: "pricing_tier",
-                  tierId: tier.id,
-                  targetField: `name${targetSuffix}`,
-                })
-              }
-            }
-          }
-
-          if (shortBatch.length === 0 && longBatches.length === 0) continue
-
-          const tasks: Array<() => Promise<{
-            translations: Record<string, string>
-            failed: string[]
-          }>> = [
-            ...(shortBatch.length > 0
-              ? [
-                  wrap(`Event details (${langName})`, shortBatch.length, () =>
-                    callBatch(shortBatch, targetLang),
-                  ),
-                ]
-              : []),
-            ...longBatches.map((b) =>
-              wrap(b.label, b.payloads.length, () => callBatch(b.payloads, targetLang)),
-            ),
-          ]
-          const results = await runWithConcurrency(tasks, AI_CONCURRENCY)
-
-          const merged: Record<string, string> = {}
-          for (const r of results) {
-            Object.assign(merged, r.translations)
-            failedFields.push(...r.failed)
-          }
-          totalApplied += Object.keys(merged).length
-
-          for (const [k, value] of Object.entries(merged)) {
-            const apply = applyByKey.get(k)
-            if (!apply) continue
-            if (apply.kind === "simple") {
-              updates[apply.targetField] = value
-            } else if (apply.kind === "array") {
-              if (!Array.isArray(updates[apply.targetArrayKey]))
-                updates[apply.targetArrayKey] = []
-              updates[apply.targetArrayKey][apply.index] = value
-            } else if (apply.kind === "itinerary_day") {
-              if (!itineraryDayUpdates.has(apply.dayId))
-                itineraryDayUpdates.set(apply.dayId, {})
-              itineraryDayUpdates.get(apply.dayId)![apply.targetField] = value
-            } else if (apply.kind === "pricing_tier") {
-              if (!pricingTierUpdates.has(apply.tierId))
-                pricingTierUpdates.set(apply.tierId, {})
-              pricingTierUpdates.get(apply.tierId)![apply.targetField] = value
-            }
-          }
-
-          // For array fields, fill any missing indices with the source
-          // text so multi-paragraph / multi-line content keeps its full
-          // structure even when one entry's translation was dropped by
-          // the model. This guarantees the saved translation has the
-          // same length as the source and that no paragraphs disappear.
-          for (const { key } of ARRAY_FIELDS) {
-            if (!inScopeArrays.has(key)) continue
-            const targetArrayKey = `${key}${targetSuffix}`
-            const sourceArr = event[`${key}${sourceSuffix}`]
-            if (!Array.isArray(sourceArr) || sourceArr.length === 0) continue
-            const targetArr = (updates[targetArrayKey] as (string | undefined)[] | undefined) || []
-            const filled: string[] = []
-            for (let i = 0; i < sourceArr.length; i++) {
-              const src = sourceArr[i]
-              if (!isNonEmpty(src)) continue
-              const translated = targetArr[i]
-              if (typeof translated === "string" && translated.length > 0) {
-                filled.push(translated)
-              } else {
-                // Fall back to source so structure is preserved.
-                filled.push(src)
-              }
-            }
-            if (filled.length > 0) {
-              updates[targetArrayKey] = filled
-            } else {
-              delete updates[targetArrayKey]
-            }
-          }
-
-          // For simple fields, fall back to source text if the model
-          // dropped the translation entirely (otherwise the column would
-          // just not get updated, leaving stale or missing content).
-          for (const { key } of SIMPLE_FIELDS) {
-            if (!inScopeSimple.has(key)) continue
-            const targetField = `${key}${targetSuffix}`
-            const sourceVal = event[`${key}${sourceSuffix}`]
-            if (!isNonEmpty(sourceVal)) continue
-            const translated = updates[targetField]
-            if (typeof translated !== "string" || translated.length === 0) {
-              updates[targetField] = sourceVal
-            }
-          }
-
-          // Same fallback for itinerary day + pricing tier title/content.
-          if (itineraryDays?.length) {
-            for (const day of itineraryDays) {
-              const dayUpdates = itineraryDayUpdates.get(day.id) || {}
-              for (const field of ["title", "content"] as const) {
-                if (!inScopeDayFields.has(`${day.id}:${field}`)) continue
-                const targetField = `${field}${targetSuffix}`
-                const sourceVal = day[`${field}${sourceSuffix}`]
-                if (!isNonEmpty(sourceVal)) continue
-                if (
-                  typeof dayUpdates[targetField] !== "string" ||
-                  dayUpdates[targetField].length === 0
-                ) {
-                  dayUpdates[targetField] = sourceVal
-                }
-              }
-              if (Object.keys(dayUpdates).length > 0) {
-                itineraryDayUpdates.set(day.id, dayUpdates)
-              }
-            }
-          }
-          if (pricingTiers?.length) {
-            for (const tier of pricingTiers) {
-              if (!inScopeTierFields.has(tier.id)) continue
-              const tierUpdates = pricingTierUpdates.get(tier.id) || {}
-              const targetField = `name${targetSuffix}`
-              const sourceVal = tier[`name${sourceSuffix}`]
-              if (!isNonEmpty(sourceVal)) continue
-              if (
-                typeof tierUpdates[targetField] !== "string" ||
-                tierUpdates[targetField].length === 0
-              ) {
-                tierUpdates[targetField] = sourceVal
-              }
-              if (Object.keys(tierUpdates).length > 0) {
-                pricingTierUpdates.set(tier.id, tierUpdates)
-              }
-            }
-          }
-        }
-
-        for (const [dayId, dayUpdates] of itineraryDayUpdates) {
-          if (Object.keys(dayUpdates).length === 0) continue
-          const { error: dayErr } = await supabase
-            .from("tournament_event_itinerary_days")
-            .update(dayUpdates)
-            .eq("id", dayId)
-          if (dayErr) console.error(`[translate-event] Failed updating day ${dayId}:`, dayErr)
-        }
-
-        for (const [tierId, tierUpdates] of pricingTierUpdates) {
-          if (Object.keys(tierUpdates).length === 0) continue
-          const { error: tierErr } = await supabase
-            .from("tournament_event_pricing_tiers")
-            .update(tierUpdates)
-            .eq("id", tierId)
-          if (tierErr) console.error(`[translate-event] Failed updating tier ${tierId}:`, tierErr)
-        }
-
-        if (Object.keys(updates).length > 0) {
-          const { error: updateError } = await supabase
-            .from("tournament_events")
-            .update(updates)
-            .eq("id", id)
-          if (updateError) {
-            console.error("[translate-event] tournament_events update error:", updateError)
-            send({
-              type: "error",
-              error: "Failed to save translations",
-              code: "DB_ERROR",
-              status: 500,
-            })
-            controller.close()
-            return
-          }
-        }
-
-        const targetNames = validTargets.map((l) => LANGUAGE_NAMES[l] ?? l).join(", ")
-        const partial = failedFields.length > 0
-        const skippedNote =
-          skippedUpToDate > 0
-            ? ` ${skippedUpToDate} field(s) were already up to date and were skipped.`
-            : ""
-        const message = partial
-          ? `Translated ${totalApplied}/${totalRequested} fields to ${targetNames}. ${failedFields.length} field(s) could not be translated — try again.${skippedNote}`
-          : `Translated ${totalApplied} fields to ${targetNames}.${skippedNote}`
-
-        send({
-          type: "complete",
-          success: !partial || totalApplied > 0,
-          partial,
-          message,
-          fieldsRequested: totalRequested,
-          fieldsUpdated: totalApplied,
-          skipped: skippedUpToDate,
-          failedFields,
+        let done = 0
+        const result = await runTranslationJob(units, {
+          supabase,
+          sourceLanguage,
+          stopStartingAt: startedAt + STOP_STARTING_AFTER_MS,
+          logPrefix: "[translate-event]",
+          onBatchDone: (batch) => {
+            done = Math.min(totalRequested, done + batch.length)
+            const langName = LANGUAGE_NAMES[batch[0].lang] ?? batch[0].lang
+            const labels = [...new Set(batch.map((u) => u.label))].slice(0, 3).join(", ")
+            send({ type: "progress", done, total: totalRequested, label: `${labels} (${langName})` })
+          },
         })
+        send(
+          translationJobMessage({
+            result,
+            totalRequested,
+            skippedUpToDate,
+            targetNames: validTargets.map((l) => LANGUAGE_NAMES[l] ?? l).join(" & "),
+          }),
+        )
       } catch (error: any) {
-        console.error("Error translating event:", error)
+        console.error("[translate-event] Error:", error)
         send({
           type: "error",
           error: error?.message || "Translation failed",
@@ -638,10 +260,4 @@ export async function POST(
       "X-Accel-Buffering": "no",
     },
   })
-}
-
-// "trip_highlights" → "Trip highlights"
-function humanize(key: string): string {
-  const base = key.replace(/_/g, " ").trim()
-  return base.charAt(0).toUpperCase() + base.slice(1)
 }

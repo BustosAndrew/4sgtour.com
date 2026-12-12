@@ -251,16 +251,30 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
 - The route rejects placeholder-looking output and returns `null`; callers must skip persisting
   it rather than writing a broken half-localized value.
 - Existing translations are not overwritten by `autoTranslateNamedRows`.
-- **Admin → Courses → the two "Translate all" buttons** (`/api/admin/translate-trips`,
+- **Admin → Courses → the two "Translate all" buttons** (trips list header and tournaments
+  header; restored 2026-12-12 after a v0 commit removed them in May) open
+  [components/admin/translate-all-dialog.tsx](components/admin/translate-all-dialog.tsx), which
+  lists what still needs translating (`GET` on the route) and lets the admin untick items to
+  skip (`skipIds`, per run, not saved). The routes (`/api/admin/translate-trips`,
   `/api/admin/translate-tournaments`) call the translation helpers in-process and only fill
   what's missing, never overwriting a translation. What each translates is a config in
   [lib/translate-all.ts](lib/translate-all.ts): `TRIP_TRANSLATION` (trip fields, packages, golf
   courses, meal / transport / service options, add-ons, itinerary days) and
   `TOURNAMENT_EVENT_TRANSLATION` (event fields, itinerary days, pricing tiers; tournament names
   come from `messages/*.json`, not the DB) — **a new translatable column or child table must be
-  added to its config**, or "Translate all" silently skips it. Missing fields are packed into
-  model calls of ≤ 4000 characters / 40 items (dropped keys retried one by one); arrays are
-  written all or nothing.
+  added to its config**, or "Translate all" silently skips it.
+- **One engine for every admin translate route**: [lib/translate-job.ts](lib/translate-job.ts)
+  `runTranslationJob()` serves "Translate all" and the per-trip / per-event Translate dialog
+  (`/api/admin/translate-trip/[id]`, `/api/admin/translate-event/[id]`, also called by the trip
+  and event forms after a save). Callers list each field as a `JobUnit` (text + table / id /
+  target column, `index` for `text[]` items); it packs them into model calls of ≤ 4000
+  characters / 40 items, runs 3 at a time (dropped keys retried one by one), stops starting
+  calls at the caller's deadline so the run always reports, and saves. A field the model
+  doesn't return is **not written** — copying the source in its place would count as
+  translated and never be redone — and arrays are written all or nothing. Until 2026-12-12 the
+  dialog routes made one call per row in sequence and saved the trip's own fields last, so a
+  big trip hit the 300 s limit ("Translation stream ended unexpectedly") and lost them; the
+  event route also saved English as the "translation" of any field the model dropped.
   Both routes share [lib/translate-all-response.ts](lib/translate-all-response.ts): a run stops
   starting rows after 200 s of its 300 s limit and reports `remaining`, and the admin page calls
   it again by itself ([lib/run-translate-all.ts](lib/run-translate-all.ts)) until nothing is

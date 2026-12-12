@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { loadTranslationWork, translateRow, type Lang, type TranslationConfig } from '@/lib/translate-all'
+import { loadTranslationWork, missingUnits, translateRow, type Lang, type TranslationConfig } from '@/lib/translate-all'
 
 /**
  * The response shared by the "Translate all" routes. The caller has already
@@ -28,27 +28,68 @@ export function parseLanguages(body: unknown): Lang[] {
   return ['ko', 'de']
 }
 
+/** Ids the admin unticked in the "Translate all" popup: left alone entirely. */
+export function parseSkipIds(body: unknown): string[] {
+  const requested = (body as { skipIds?: unknown } | null)?.skipIds
+  return Array.isArray(requested) ? requested.filter((id): id is string => typeof id === 'string') : []
+}
+
+/**
+ * What the "Translate all" popup lists: every row with something missing in
+ * `languages`, with how many fields that is, plus how many are complete.
+ */
+export async function translateAllList(options: {
+  config: TranslationConfig
+  supabase: SupabaseClient
+  languages: Lang[]
+  noun: string
+}): Promise<Response> {
+  const { config, supabase, languages, noun } = options
+  const { allRows, rows, childrenByParent } = await loadTranslationWork(config, supabase, languages)
+  if (!allRows) {
+    return NextResponse.json({ error: `Failed to load ${noun}` }, { status: 500 })
+  }
+  const items = rows
+    .map((r) => ({
+      id: r.id as string,
+      title: (r.title as string) || '(untitled)',
+      missing: missingUnits(config, r, childrenByParent.get(r.id) || {}, languages).length,
+    }))
+    .sort((a, b) => a.title.localeCompare(b.title))
+  return NextResponse.json({ items, complete: allRows.length - rows.length })
+}
+
 export async function translateAllResponse(options: {
   config: TranslationConfig
   supabase: SupabaseClient
   languages: Lang[]
+  /** Rows to leave alone this run (unticked in the popup). */
+  skipIds?: string[]
   startedAt: number
   /** Plural noun for messages, e.g. 'trips', 'events'. */
   noun: string
 }): Promise<Response> {
   const { config, supabase, languages, startedAt, noun } = options
-  const { allRows, rows, childrenByParent } = await loadTranslationWork(config, supabase, languages)
+  const skip = new Set(options.skipIds || [])
+  const work = await loadTranslationWork(config, supabase, languages)
+  const { allRows, childrenByParent } = work
   if (!allRows) {
     return NextResponse.json({ error: `Failed to load ${noun}` }, { status: 500 })
   }
+  const rows = work.rows.filter((r) => !skip.has(r.id))
   const total = rows.length
-  const skipped = allRows.length - total
+  const skipped = allRows.length - work.rows.length // already complete
+  const excluded = work.rows.length - total // unticked by the admin
+  const excludedNote = excluded > 0 ? `, ${excluded} skipped by you` : ''
 
   if (total === 0) {
     return NextResponse.json({
       type: 'complete',
       success: true,
-      message: `All ${skipped} ${noun} are already fully translated`,
+      message:
+        excluded > 0
+          ? `Nothing to translate: ${skipped} ${noun} are already complete${excludedNote}`
+          : `All ${skipped} ${noun} are already fully translated`,
       results: { total: 0, translated: 0, skipped, errors: 0, remaining: 0 },
     })
   }
@@ -64,7 +105,7 @@ export async function translateAllResponse(options: {
         type: 'progress',
         completed: 0,
         total,
-        message: `Translating ${total} ${noun} to ${langNames} (${skipped} already complete)...`,
+        message: `Translating ${total} ${noun} to ${langNames} (${skipped} already complete${excludedNote})...`,
       })
 
       let next = 0
@@ -97,7 +138,7 @@ export async function translateAllResponse(options: {
       } else if (results.errors > 0) {
         message = `Translated ${results.translated} of ${total} ${noun} to ${langNames}; ${results.errors} had fields that could not be translated — run it again to retry them.`
       } else {
-        message = `Translated ${results.translated} ${noun} to ${langNames} (${skipped} were already complete)`
+        message = `Translated ${results.translated} ${noun} to ${langNames} (${skipped} were already complete${excludedNote})`
       }
       send({ type: 'complete', success: results.errors === 0 && results.remaining === 0, message, results })
       controller.close()

@@ -31,7 +31,7 @@ import { TranslateDialog } from "@/components/admin/translate-dialog"
 import { CreateCustomBookingForm } from "@/components/admin/create-custom-booking-form"
 import { ProRecommendedBadge } from "@/components/admin/pro-recommended-field"
 import type { ProRecommendedRegion } from "@/lib/types/database"
-import { runTranslateAll } from "@/lib/run-translate-all"
+import { TranslateAllDialog } from "@/components/admin/translate-all-dialog"
 
 type Trip = {
   id: string
@@ -113,14 +113,10 @@ export function AdminCourses({
   const [focusedInquiryId, setFocusedInquiryId] = useState<string | undefined>(
     initialInquiryId,
   )
-  const [isTranslating, setIsTranslating] = useState(false)
-  const [translateResult, setTranslateResult] = useState<string | null>(null)
-  const [translateProgress, setTranslateProgress] = useState<{ completed: number; total: number; message: string } | null>(null)
-  const [isTranslatingTournaments, setIsTranslatingTournaments] = useState(false)
-  const [translateTournamentsResult, setTranslateTournamentsResult] = useState<string | null>(null)
-  const [translateTournamentsProgress, setTranslateTournamentsProgress] = useState<{ completed: number; total: number; message: string } | null>(null)
-  const [translateLanguages, setTranslateLanguages] = useState<{ ko: boolean; de: boolean }>({ ko: true, de: true })
-  const [translateTournamentsLanguages, setTranslateTournamentsLanguages] = useState<{ ko: boolean; de: boolean }>({ ko: true, de: true })
+  // The "Translate all" popup: open, and for trips or tournament events (kept
+  // after closing so the dialog doesn't switch while it fades out).
+  const [translateAllOpen, setTranslateAllOpen] = useState(false)
+  const [translateAllKind, setTranslateAllKind] = useState<"trips" | "events">("trips")
   const [translateDialogItem, setTranslateDialogItem] = useState<{
     type: "trip" | "event"
     id: string
@@ -128,60 +124,6 @@ export function AdminCourses({
   } | null>(null)
   const [showCustomBookingForm, setShowCustomBookingForm] = useState(false)
   const router = useRouter()
-
-  // Shown when a "Translate all" request is refused outright.
-  const translateErrorMessage = (error: unknown) => {
-    const errorMessage = error instanceof Error ? error.message : "Failed to connect to translation service"
-    if (errorMessage.includes("credit") || errorMessage.includes("402")) {
-      return "Error: AI Gateway credits exhausted. Please refill your AI Gateway credits in the Vercel dashboard to continue translating."
-    }
-    if (errorMessage.includes("rate limit") || errorMessage.includes("429")) {
-      return "Error: Rate limit exceeded. Please wait a moment and try again."
-    }
-    return `Error: ${errorMessage}`
-  }
-
-  const handleTranslateAll = async () => {
-    if (isTranslating) return
-    if (!translateLanguages.ko && !translateLanguages.de) {
-      setTranslateResult("Please select at least one language to translate")
-      return
-    }
-    const languages = [translateLanguages.ko && "ko", translateLanguages.de && "de"].filter(Boolean) as string[]
-    setIsTranslating(true)
-    setTranslateResult(null)
-    setTranslateProgress(null)
-    try {
-      setTranslateResult(await runTranslateAll("/api/admin/translate-trips", languages, "trips", setTranslateProgress))
-    } catch (error) {
-      setTranslateResult(translateErrorMessage(error))
-    } finally {
-      setIsTranslating(false)
-      setTranslateProgress(null)
-    }
-  }
-
-  const handleTranslateTournaments = async () => {
-    if (isTranslatingTournaments) return
-    if (!translateTournamentsLanguages.ko && !translateTournamentsLanguages.de) {
-      setTranslateTournamentsResult("Please select at least one language to translate")
-      return
-    }
-    const languages = [translateTournamentsLanguages.ko && "ko", translateTournamentsLanguages.de && "de"].filter(Boolean) as string[]
-    setIsTranslatingTournaments(true)
-    setTranslateTournamentsResult(null)
-    setTranslateTournamentsProgress(null)
-    try {
-      setTranslateTournamentsResult(
-        await runTranslateAll("/api/admin/translate-tournaments", languages, "events", setTranslateTournamentsProgress),
-      )
-    } catch (error) {
-      setTranslateTournamentsResult(translateErrorMessage(error))
-    } finally {
-      setIsTranslatingTournaments(false)
-      setTranslateTournamentsProgress(null)
-    }
-  }
 
   const toggleTournamentExpand = (tournamentId: string) => {
     setExpandedTournaments(prev => {
@@ -450,7 +392,18 @@ export function AdminCourses({
                     Pro-Recommended ({proRecommendedCount})
                   </button>
                 </div>
-                <div className="flex justify-end">
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setTranslateAllKind("trips")
+                      setTranslateAllOpen(true)
+                    }}
+                    className="w-full sm:w-auto"
+                  >
+                    <Languages className="mr-2 h-4 w-4" />
+                    Translate all
+                  </Button>
                   <Link href="/admin/trips/new" className="w-full sm:w-auto">
                     <Button className="w-full bg-[#274C77] text-white hover:bg-[#274C77]/90 sm:w-auto">
                       + Add Course
@@ -585,11 +538,22 @@ export function AdminCourses({
                 </p>
               </div>
 
-              <div className="mb-4 rounded-lg bg-white p-4 shadow-sm sm:mb-6 sm:p-6">
+              <div className="mb-4 flex flex-col gap-2 rounded-lg bg-white p-4 shadow-sm sm:mb-6 sm:flex-row sm:items-center sm:justify-between sm:p-6">
                 <p className="text-sm text-gray-600">
                   {localTournaments.length} tournament{localTournaments.length !== 1 ? "s" : ""} with{" "}
                   {localTournaments.reduce((acc, t) => acc + t.tournament_events.length, 0)} total events
                 </p>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setTranslateAllKind("events")
+                    setTranslateAllOpen(true)
+                  }}
+                  className="w-full sm:w-auto"
+                >
+                  <Languages className="mr-2 h-4 w-4" />
+                  Translate all events
+                </Button>
               </div>
 
               <div className="space-y-4">
@@ -814,6 +778,15 @@ export function AdminCourses({
         userName={userName}
         userPhone={userPhone}
         userPhotoUrl={userPhotoUrl}
+      />
+
+      {/* Translate all — trips or tournament events */}
+      <TranslateAllDialog
+        open={translateAllOpen}
+        onOpenChange={setTranslateAllOpen}
+        url={translateAllKind === "events" ? "/api/admin/translate-tournaments" : "/api/admin/translate-trips"}
+        noun={translateAllKind === "events" ? "events" : "trips"}
+        onFinished={() => router.refresh()}
       />
 
       {/* Translate Dialog */}

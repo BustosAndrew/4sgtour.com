@@ -17,12 +17,13 @@ const MAX_RUNS = 20
 async function runOnce(
   url: string,
   languages: string[],
+  skipIds: string[],
   onProgress: (completed: number, runTotal: number) => void,
 ): Promise<{ message: string; results: RunResult; progressed: boolean }> {
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ languages }),
+    body: JSON.stringify({ languages, skipIds }),
   })
 
   if (!response.ok) {
@@ -83,7 +84,8 @@ async function runOnce(
 }
 
 /**
- * Runs "Translate all" at `url` until it's done. `noun` is plural ("trips").
+ * Runs "Translate all" at `url` until it's done. `noun` is plural ("trips");
+ * `skipIds` are rows the admin unticked, left alone on every run.
  * Resolves with the message to show; throws on a refused request.
  */
 export async function runTranslateAll(
@@ -91,13 +93,14 @@ export async function runTranslateAll(
   languages: string[],
   noun: string,
   onProgress: (progress: TranslateAllProgress) => void,
+  skipIds: string[] = [],
 ): Promise<string> {
   let firstTotal = 0
   let translatedOverall = 0
   let last: Awaited<ReturnType<typeof runOnce>> | null = null
 
   for (let run = 1; run <= MAX_RUNS; run++) {
-    last = await runOnce(url, languages, (completed, runTotal) => {
+    last = await runOnce(url, languages, skipIds, (completed, runTotal) => {
       if (run === 1) firstTotal = runTotal
       // Rows finished in earlier runs no longer appear in this run's total.
       const done = Math.max(firstTotal - runTotal, 0) + completed
