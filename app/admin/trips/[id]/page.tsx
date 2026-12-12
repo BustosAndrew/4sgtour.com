@@ -77,9 +77,17 @@ export default async function AdminTripPage({ params }: AdminTripPageProps) {
     .eq('trip_id', id)
     .order('display_order', { ascending: true, nullsFirst: true })
 
+  // Travel Itinerary (migration 065). An error just means no days yet.
+  const { data: itineraryDays } = await supabase
+    .from('trip_itinerary_days')
+    .select('*')
+    .eq('trip_id', id)
+    .order('display_order', { ascending: true })
+
   // Combine all data
   const tripWithRelations = {
     ...trip,
+    itinerary_days: itineraryDays || [],
     packages: packages || [],
     golf_courses: golfCourses || [],
     meal_options: mealOptions || [],

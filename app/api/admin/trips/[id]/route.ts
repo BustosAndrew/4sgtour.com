@@ -5,6 +5,8 @@ import { diffLocalizedFields } from "@/lib/translation-dirty"
 import { toCancellationSchedule } from "@/lib/cancellation-policy"
 import { toCardFeePercent, toSurchargePercent } from "@/lib/booking-price"
 import { proRecommendedRegionFromBody } from "@/lib/pro-recommended"
+import { TRIP_LAYOUT_ARRAY_FIELDS, tripLayoutColumnsFromBody } from "@/lib/trip-layout"
+import { saveItineraryDays } from "@/lib/trip-itinerary-server"
 
 // Base names of the trip columns that carry translations. Used to report
 // which fields an admin actually changed so the translate route can redo
@@ -16,6 +18,7 @@ const TRANSLATABLE_TRIP_FIELDS = [
   "refund_policy",
   "overview_content",
   "highlights",
+  ...TRIP_LAYOUT_ARRAY_FIELDS,
 ]
 
 export async function PATCH(
@@ -94,6 +97,9 @@ export async function PATCH(
   if ('location_de' in body) updateData.location_de = body.location_de
   if ('highlights_de' in body) updateData.highlights_de = body.highlights_de
   if ('overview_content_de' in body) updateData.overview_content_de = body.overview_content_de
+
+  // Structured overview (migration 065) — only the fields that were sent.
+  Object.assign(updateData, tripLayoutColumnsFromBody(body))
 
   // Read the stored row before writing so we can tell the client which
   // translatable fields actually changed, and in which language. The edit
@@ -347,6 +353,10 @@ export async function PATCH(
         console.error("Error updating service options:", serviceError)
       }
     }
+  }
+
+  if (Array.isArray(body.itinerary_days)) {
+    await saveItineraryDays(supabase, id, body.itinerary_days)
   }
 
   if (Array.isArray(body.course_images)) {

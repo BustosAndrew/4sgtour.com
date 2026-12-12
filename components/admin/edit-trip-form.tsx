@@ -52,6 +52,13 @@ import {
 } from "@/lib/cancellation-policy"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { translateChangedFields } from "@/lib/translate-changed-fields"
+import { TripLayoutFields } from "@/components/admin/trip-layout-fields"
+import {
+  mergeLayoutTranslations,
+  tripLayoutFromRow,
+  tripLayoutToBody,
+  type TripLayoutState,
+} from "@/lib/trip-layout"
 
 interface EditTripFormProps {
   trip: {
@@ -94,6 +101,8 @@ interface EditTripFormProps {
     meal_options?: any[]
     transportation_options?: any[]
     service_options?: any[]
+    /** trip_itinerary_days rows (migration 065) */
+    itinerary_days?: any[]
   }
 }
 
@@ -174,6 +183,10 @@ export function EditTripForm({ trip }: EditTripFormProps) {
   const [highlights, setHighlights] = useState<string[]>(trip.highlights || [])
   const [highlights_ko, setHighlights_ko] = useState<string[]>(trip.highlights_ko || [])
   const [highlights_de, setHighlights_de] = useState<string[]>(trip.highlights_de || [])
+  // Trip page layout: intro, itinerary, included / not included (migration 065)
+  const [layout, setLayout] = useState<TripLayoutState>(() =>
+    tripLayoutFromRow(trip, trip.itinerary_days),
+  )
   const [coursePhotos, setCoursePhotos] = useState<string[]>(() => {
     const existing: string[] = []
     if (trip.courses_photo_url) existing.push(trip.courses_photo_url)
@@ -713,6 +726,7 @@ export function EditTripForm({ trip }: EditTripFormProps) {
           // Only send Korean / German highlights if any were entered
           ...(highlights_ko.some((h) => h.trim()) && { highlights_ko: highlights_ko.filter((h) => h.trim() !== "") }),
           ...(highlights_de.some((h) => h.trim()) && { highlights_de: highlights_de.filter((h) => h.trim() !== "") }),
+          ...tripLayoutToBody(layout),
           packages,
           golf_courses: golfCourses.map((course) => ({
             ...course,
@@ -863,6 +877,7 @@ export function EditTripForm({ trip }: EditTripFormProps) {
                   { data: freshTransports },
                   { data: freshServices },
                   { data: freshPackages },
+                  { data: freshDays },
                 ] = await Promise.all([
                   supabase.from("trips").select("*").eq("id", trip.id).single(),
                   supabase
@@ -890,9 +905,17 @@ export function EditTripForm({ trip }: EditTripFormProps) {
                     .select("*")
                     .eq("trip_id", trip.id)
                     .order("created_at", { ascending: true }),
+                  supabase
+                    .from("trip_itinerary_days")
+                    .select("*")
+                    .eq("trip_id", trip.id)
+                    .order("display_order", { ascending: true }),
                 ])
 
                 if (freshTrip) {
+                  setLayout((prev) =>
+                    mergeLayoutTranslations(prev, tripLayoutFromRow(freshTrip, freshDays)),
+                  )
                   setFormData((prev) => ({
                     ...prev,
                     title_ko: freshTrip.title_ko || prev.title_ko,
@@ -1283,6 +1306,9 @@ export function EditTripForm({ trip }: EditTripFormProps) {
                 )
               })()}
             </div>
+
+            {/* Trip page layout: intro, itinerary, included / not included */}
+            <TripLayoutFields value={layout} onChange={setLayout} activeLang={activeLang} />
 
             {/* Choose Continent */}
             <div className="space-y-3">

@@ -5,6 +5,8 @@ import { toCancellationSchedule } from "@/lib/cancellation-policy"
 import { toCardFeePercent, toSurchargePercent } from "@/lib/booking-price"
 import { getDefaultCardFeePercent } from "@/lib/card-fee-settings"
 import { proRecommendedRegionFromBody } from "@/lib/pro-recommended"
+import { tripLayoutColumnsFromBody } from "@/lib/trip-layout"
+import { saveItineraryDays } from "@/lib/trip-itinerary-server"
 
 export async function POST(request: Request) {
   const supabase = await createClient()
@@ -112,6 +114,9 @@ export async function POST(request: Request) {
     if (highlights_ko && highlights_ko.length > 0) insertData.highlights_ko = highlights_ko
 
     // German is always auto-translated, don't set from form
+
+    // Structured overview (migration 065): intro, included / not included.
+    Object.assign(insertData, tripLayoutColumnsFromBody(body))
 
     const { data: tripData, error: tripError } = await supabase
       .from("trips")
@@ -254,6 +259,10 @@ export async function POST(request: Request) {
       if (serviceError) {
         console.error("[v0] Error creating service options:", serviceError)
       }
+    }
+
+    if (Array.isArray(body.itinerary_days)) {
+      await saveItineraryDays(supabase, tripData.id, body.itinerary_days)
     }
 
     // Translation is now triggered exclusively from the admin "Translate" dialog

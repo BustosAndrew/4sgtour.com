@@ -40,7 +40,15 @@ const TRIP_FIELDS: Record<string, { type: string; long?: boolean }> = {
   overview_content: { type: "description", long: true },
 }
 
-const TRIP_ARRAY_FIELDS = ["highlights"]
+// Array columns, translated item by item and written back whole. The
+// structured overview's lists (migration 065) sit beside highlights; intro
+// items are whole paragraphs, so they go as descriptions.
+const TRIP_ARRAY_FIELDS: Record<string, { type: string; label: string }> = {
+  highlights: { type: "highlight", label: "Highlights" },
+  overview_intro: { type: "description", label: "Intro" },
+  trip_includes: { type: "highlight", label: "What's included" },
+  trip_excludes: { type: "highlight", label: "What's not included" },
+}
 
 type FieldPayload = { field: string; text: string; fieldType: string }
 
@@ -121,6 +129,7 @@ export async function POST(
     mealOptionsRes,
     transportRes,
     serviceRes,
+    itineraryRes,
   ] = await Promise.all([
     supabase.from("packages").select("*").eq("trip_id", id),
     supabase.from("add_ons").select("*").eq("trip_id", id),
@@ -128,6 +137,8 @@ export async function POST(
     supabase.from("trip_meal_options").select("*").eq("trip_id", id),
     supabase.from("trip_transportation_options").select("*").eq("trip_id", id),
     supabase.from("trip_service_options").select("*").eq("trip_id", id),
+    // Errors (migration 065 not run yet) just mean no itinerary to translate.
+    supabase.from("trip_itinerary_days").select("*").eq("trip_id", id),
   ])
 
   // One predicate per target language, shared by the pre-count below and
@@ -148,12 +159,18 @@ export async function POST(
   // Child rows get their base field name qualified with the table, so a
   // change to the trip's own `description` cannot mark every package
   // description stale as well.
-  const CHILD_TABLES: { rows: any[] | null; nameField: string; table: string }[] = [
-    { rows: addOnsRes.data, nameField: "name", table: "add_ons" },
-    { rows: golfCoursesRes.data, nameField: "course_name", table: "trip_golf_courses" },
-    { rows: mealOptionsRes.data, nameField: "name", table: "trip_meal_options" },
-    { rows: transportRes.data, nameField: "name", table: "trip_transportation_options" },
-    { rows: serviceRes.data, nameField: "name", table: "trip_service_options" },
+  const CHILD_TABLES: {
+    rows: any[] | null
+    nameField: string
+    descriptionField: string
+    table: string
+  }[] = [
+    { rows: addOnsRes.data, nameField: "name", descriptionField: "description", table: "add_ons" },
+    { rows: golfCoursesRes.data, nameField: "course_name", descriptionField: "description", table: "trip_golf_courses" },
+    { rows: mealOptionsRes.data, nameField: "name", descriptionField: "description", table: "trip_meal_options" },
+    { rows: transportRes.data, nameField: "name", descriptionField: "description", table: "trip_transportation_options" },
+    { rows: serviceRes.data, nameField: "name", descriptionField: "description", table: "trip_service_options" },
+    { rows: itineraryRes.error ? [] : itineraryRes.data, nameField: "title", descriptionField: "content", table: "trip_itinerary_days" },
   ]
 
   // Pre-count the work the run will actually do. Fields that already carry
@@ -179,7 +196,7 @@ export async function POST(
         trip[`${fieldBase}${targetSuffix}`],
       )
     }
-    for (const arrayField of TRIP_ARRAY_FIELDS) {
+    for (const arrayField of Object.keys(TRIP_ARRAY_FIELDS)) {
       count(
         arrayField,
         trip[`${arrayField}${sourceSuffix}`],
@@ -198,7 +215,7 @@ export async function POST(
         pkg[`description${targetSuffix}`],
       )
     }
-    for (const { rows, nameField, table } of CHILD_TABLES) {
+    for (const { rows, nameField, descriptionField, table } of CHILD_TABLES) {
       for (const row of rows || []) {
         count(
           `${table}.${nameField}`,
@@ -207,8 +224,8 @@ export async function POST(
         )
         count(
           `${table}.description`,
-          row[`description${sourceSuffix}`],
-          row[`description${targetSuffix}`],
+          row[`${descriptionField}${sourceSuffix}`],
+          row[`${descriptionField}${targetSuffix}`],
         )
       }
     }
@@ -362,7 +379,7 @@ export async function POST(
             failedFields.push(...r.failed)
           }
 
-          for (const arrayField of TRIP_ARRAY_FIELDS) {
+          for (const [arrayField, arrayMeta] of Object.entries(TRIP_ARRAY_FIELDS)) {
             const sourceValue = trip[`${arrayField}${sourceSuffix}`]
             if (!Array.isArray(sourceValue) || sourceValue.length === 0) continue
             // Arrays are rewritten whole, so they are skipped whole too.
@@ -379,12 +396,12 @@ export async function POST(
               .map((text: string, i: number) => ({
                 field: `${arrayField}_${i}`,
                 text,
-                fieldType: "highlight",
+                fieldType: arrayMeta.type,
               }))
               .filter((p) => typeof p.text === "string" && p.text.trim().length > 0)
             if (arrPayload.length === 0) continue
 
-            const arrResult = await wrap(`Highlights (${langName})`, arrPayload.length, () =>
+            const arrResult = await wrap(`${arrayMeta.label} (${langName})`, arrPayload.length, () =>
               callBatch(arrPayload, targetLang),
             )()
             totalApplied += Object.keys(arrResult.translations).length
@@ -558,6 +575,13 @@ export async function POST(
           serviceRes.data || [],
           "name",
           "description",
+        )
+        await translateSimpleTable(
+          "trip_itinerary_days",
+          "Itinerary day",
+          itineraryRes.error ? [] : itineraryRes.data || [],
+          "title",
+          "content",
         )
 
         if (Object.keys(updates).length > 0) {

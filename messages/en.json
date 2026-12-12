@@ -130,7 +130,21 @@
     "overview": "Overview",
     "defaultOverview": "Experience an unforgettable golf adventure at this premier destination. With world-class facilities, stunning views, and exceptional service, this course offers everything you need for the perfect golf getaway.",
     "highlights": "Highlights",
-    "accommodation": "Accommodation"
+    "accommodation": "Accommodation",
+    "onThisPage": "On This Page",
+    "tripHighlights": "Trip Highlights",
+    "golfCourses": "Golf Courses",
+    "holes": "{count} holes",
+    "travelItinerary": "Travel Itinerary",
+    "expandAllDays": "Expand all days",
+    "collapseAllDays": "Collapse all days",
+    "day": "Day",
+    "detailsComingSoon": "Details coming soon.",
+    "whatsIncluded": "What's Included",
+    "whatsNotIncluded": "What's Not Included",
+    "accommodations": "Accommodations",
+    "packages": "Packages",
+    "contactUs": "Contact Us"
   },
   "tournaments": {
     "names": {

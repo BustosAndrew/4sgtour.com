@@ -256,6 +256,10 @@ code ships; until then the homepage falls back to the original four videos.
 `064` (`trips.pro_recommended_region`, this repo only) must run before its code ships: the trip
 forms' Pro-Recommended question (first step) writes it, `/pro-recommended` lists those trips, and
 the destination listings of all three sites hide them (the partner feed does not).
+`065` (`trips.overview_intro` / `trip_includes` / `trip_excludes` with `_ko`/`_de`, and the
+`trip_itinerary_days` table) must run before its code ships: the trip forms always send the new
+columns. They feed the tournament-style trip page (`components/trip-detail-view.tsx`); itinerary
+days are saved in place by id (`lib/trip-itinerary-server.ts`) so their translations survive.
 
 ### Partner API (this repo only)
 

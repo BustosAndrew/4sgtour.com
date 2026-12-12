@@ -130,7 +130,21 @@
     "overview": "Überblick",
     "defaultOverview": "Erleben Sie ein unvergessliches Golfabenteuer an diesem erstklassigen Reiseziel. Mit erstklassigen Einrichtungen, atemberaubenden Aussichten und außergewöhnlichem Service bietet dieser Platz alles, was Sie für den perfekten Golfurlaub brauchen.",
     "highlights": "Highlights",
-    "accommodation": "Unterkunft"
+    "accommodation": "Unterkunft",
+    "onThisPage": "Auf dieser Seite",
+    "tripHighlights": "Reise-Highlights",
+    "golfCourses": "Golfplätze",
+    "holes": "{count} Löcher",
+    "travelItinerary": "Reiseverlauf",
+    "expandAllDays": "Alle Tage aufklappen",
+    "collapseAllDays": "Alle Tage zuklappen",
+    "day": "Tag",
+    "detailsComingSoon": "Details folgen in Kürze.",
+    "whatsIncluded": "Inklusivleistungen",
+    "whatsNotIncluded": "Nicht inbegriffen",
+    "accommodations": "Unterkünfte",
+    "packages": "Pakete",
+    "contactUs": "Kontakt"
   },
   "tournaments": {
     "names": {

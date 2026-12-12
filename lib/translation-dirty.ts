@@ -62,9 +62,12 @@ export function hasExistingTranslation(
 ): boolean {
   if (Array.isArray(sourceValue)) {
     if (!Array.isArray(targetValue)) return false
-    const sourceCount = sourceValue.filter(isNonEmptyText).length
-    const targetCount = targetValue.filter(isNonEmptyText).length
-    return targetCount > 0 && targetCount === sourceCount
+    const source = sourceValue.filter(isNonEmptyText)
+    const target = targetValue.filter(isNonEmptyText)
+    if (target.length === 0 || target.length !== source.length) return false
+    // Every item identical to the source is a copy, not a translation — the
+    // old bulk translate wrote English into highlights_ko / _de that way.
+    return !target.every((item, i) => item.trim() === source[i].trim())
   }
   return isNonEmptyText(targetValue)
 }

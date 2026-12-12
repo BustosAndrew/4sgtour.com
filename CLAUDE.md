@@ -251,6 +251,12 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
 - The route rejects placeholder-looking output and returns `null`; callers must skip persisting
   it rather than writing a broken half-localized value.
 - Existing translations are not overwritten by `autoTranslateNamedRows`.
+- **Admin → Courses → "Translate all"** (`/api/admin/translate-trips`) calls the translation
+  helpers in-process and only fills what's missing — text fields, array fields and itinerary
+  days. It used to `fetch()` the admin-only `/api/translate*` routes without the admin's cookies,
+  so every call got a 403 and it copied the English into `highlights_ko`/`_de`. An array whose
+  every item equals the English is therefore treated as untranslated, both there and in the
+  per-trip dirty check ([lib/translation-dirty.ts](lib/translation-dirty.ts)).
 
 ### Payments
 
@@ -473,6 +479,31 @@ server. Change fee tiers there and in the Terms copy together.
   only by `stripe_bookings` with an outstanding balance — 5 days before `auto_charge_date` or
   `remainder_due_date`.
 
+### Trip page layout
+
+`/trips/[slug]` ([components/trip-detail-view.tsx](components/trip-detail-view.tsx)) follows the
+tournament event page's layout (decided 2026-12-12, after feedback that the old overview looked
+too basic): hero, an "On This Page" sidebar, intro, gallery, Trip Highlights, Golf Courses, a
+Travel Itinerary accordion, What's Included / Not Included, Accommodations and Packages. Sections
+with no data are left out. The refund policy stays in a right-hand column on wide screens, as on
+the old page, by the user's decision (2026-12-12). Below `xl` it follows Packages.
+
+- Its fields come from migration `065`: `trips.overview_intro`, `trip_includes` and
+  `trip_excludes` (`text[]`, each with `_ko`/`_de`) and the `trip_itinerary_days` table (title +
+  content per day, `_ko`/`_de`, ordered by `display_order`). They're edited on the first step of
+  the trip create / edit forms ([components/admin/trip-layout-fields.tsx](components/admin/trip-layout-fields.tsx),
+  state helpers in [lib/trip-layout.ts](lib/trip-layout.ts)); the API routes write a column only
+  when the body carries it (`tripLayoutColumnsFromBody()`).
+- Itinerary days are saved **in place by id** ([lib/trip-itinerary-server.ts](lib/trip-itinerary-server.ts)),
+  like packages, so their translations survive. A changed English title or content clears that
+  day's stale translation.
+- Fallbacks for trips not yet filled in: the intro falls back to `overview_content` /
+  `description` split on blank lines, and when both lists are empty the included / not-included
+  meal, transport and service options stand in. `overview_content` and `description` are kept.
+- English layout data for the existing 73 trips was curated from their free text on 2026-12-12,
+  to be written by a one-off script (not in the repo) once `065` has run; Korean / German then
+  come from "Translate all".
+
 ### Homepage videos
 
 The homepage's featured (large) video and the row of journey videos are managed at
@@ -575,7 +606,7 @@ Tables in active use: `profiles`, `trips`, `trip_images`, `trip_golf_courses`,
 `add_ons`, `inquiries`, `stripe_bookings`, `messages`, `favorites`, `destinations` (legacy),
 `tournaments`, `tournament_events`, `tournament_event_itinerary_days`,
 `tournament_event_pricing_tiers`, `tournament_event_gallery_images`, `api_keys`, `app_settings`,
-`home_videos`.
+`home_videos`, `trip_itinerary_days`.
 
 `stripe_bookings.site_url` and `inquiries.site_url` (nullable, migration `053`) record which of
 the three sites the row came from. Set them at **every** new creation path — the checkout action,
@@ -605,7 +636,11 @@ not a query bug.
 Numbered SQL files in [scripts/](scripts/), applied **by hand in the Supabase SQL editor** —
 there is no migration runner and no local Supabase instance. Numbers have collided historically
 (two `043_`, `044_`, `045_`, `046_`, `050_`, `052_` files exist), so pick the next unused number
-and don't assume ordering is total. `064` is the highest so far. `064`
+and don't assume ordering is total. `065` is the highest so far. `065`
+(`trips.overview_intro` / `trip_includes` / `trip_excludes` + `trip_itinerary_days`, see
+[Trip page layout](#trip-page-layout)) was written on 2026-12-12 and must run *before* its code
+ships: the trip create / edit forms always send the new columns, so without it saving a trip
+fails (the public trip page and the admin edit page read it tolerantly). `064`
 (`trips.pro_recommended_region`, this repo only — but the number is taken in the shared database)
 was written on 2026-12-09 and must run *before* its code ships: the edit form always sends the
 column and the destination listings (in all three repos) filter on it, so without it saving a

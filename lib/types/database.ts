@@ -57,6 +57,29 @@ export interface Trip {
    * listed. Migration 064 (4sgtour.com only).
    */
   pro_recommended_region: ProRecommendedRegion | null
+  /**
+   * The trip page's structured overview, laid out like a tournament event
+   * (migration 065). Empty → the page falls back to overview_content /
+   * description. Each has _ko / _de translations.
+   */
+  overview_intro: string[] | null
+  trip_includes: string[] | null
+  trip_excludes: string[] | null
+  created_at: string
+  updated_at: string
+}
+
+/** One day of a trip's Travel Itinerary. Migration 065. */
+export interface TripItineraryDay {
+  id: string
+  trip_id: string
+  display_order: number
+  title: string
+  title_ko: string | null
+  title_de: string | null
+  content: string | null
+  content_ko: string | null
+  content_de: string | null
   created_at: string
   updated_at: string
 }

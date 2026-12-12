@@ -1,151 +1,190 @@
 import { createClient } from "@/lib/supabase/server"
-import { headers } from "next/headers"
 import { getUserType } from "@/lib/supabase/get-user-type"
+import { translateFields } from "@/lib/translate-text"
+import { runWithConcurrency } from "@/lib/run-with-concurrency"
 
-const BATCH_SIZE = 3 // Process 3 trips in parallel
+// Admin → Courses → "Translate all": fills in every MISSING Korean / German
+// translation on every trip. Existing translations are never overwritten (the
+// per-trip Translate dialog can redo them).
+//
+// Translates in-process with translateFields(). It used to fetch
+// /api/translate and /api/translate/batch over HTTP without the admin's
+// cookies; both are admin-only, so every call was refused and nothing was
+// translated — and highlights fell back to copying the English text into the
+// _ko / _de columns.
 
-interface TripToTranslate {
-  id: string
-  title: string
-  description: string | null
-  location: string | null
-  refund_policy: string | null
-  overview_content: string | null
-  highlights: string[] | null
-  title_ko: string | null
-  title_de: string | null
-  description_ko: string | null
-  description_de: string | null
-  refund_policy_ko: string | null
-  refund_policy_de: string | null
-  overview_content_ko: string | null
-  overview_content_de: string | null
-  highlights_ko: string[] | null
-  highlights_de: string[] | null
+export const maxDuration = 300
+
+const BATCH_SIZE = 3 // trips in parallel
+const AI_CONCURRENCY = 3
+
+type Lang = "ko" | "de"
+type Field = { field: string; text: string; fieldType: string }
+
+const TEXT_FIELDS: Record<string, string> = {
+  title: "title",
+  description: "description",
+  location: "location",
+  refund_policy: "description",
+  overview_content: "description",
 }
 
-function needsTranslation(trip: TripToTranslate, languages: string[]): boolean {
-  const needsKo = languages.includes("ko")
-  const needsDe = languages.includes("de")
-  
-  // Check if any translatable field is missing requested language translations
-  if (trip.title && ((needsKo && !trip.title_ko) || (needsDe && !trip.title_de))) return true
-  if (trip.description && ((needsKo && !trip.description_ko) || (needsDe && !trip.description_de))) return true
-  if (trip.refund_policy && ((needsKo && !trip.refund_policy_ko) || (needsDe && !trip.refund_policy_de))) return true
-  if (trip.overview_content && ((needsKo && !trip.overview_content_ko) || (needsDe && !trip.overview_content_de))) return true
-  if (trip.highlights?.length && ((needsKo && !trip.highlights_ko?.length) || (needsDe && !trip.highlights_de?.length))) return true
-  return false
+// Arrays, translated item by item and written back whole.
+const ARRAY_FIELDS: Record<string, string> = {
+  highlights: "highlight",
+  overview_intro: "description",
+  trip_includes: "highlight",
+  trip_excludes: "highlight",
+}
+
+const has = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0
+const items = (v: unknown): string[] => (Array.isArray(v) ? v.filter(has) : [])
+
+/**
+ * A translation array is usable only if it has an entry for every source
+ * item and isn't just the English copied over (what the old version of this
+ * route wrote for highlights when its translate calls were refused).
+ */
+const arrayMissing = (source: unknown, target: unknown) => {
+  const src = items(source)
+  const tgt = items(target)
+  if (src.length === 0) return false
+  if (tgt.length !== src.length) return true
+  return tgt.every((item, i) => item.trim() === src[i].trim())
+}
+
+function missingTripFields(trip: any, lang: Lang) {
+  const text = Object.keys(TEXT_FIELDS).filter(
+    (f) => has(trip[f]) && !has(trip[`${f}_${lang}`]),
+  )
+  const arrays = Object.keys(ARRAY_FIELDS).filter((f) =>
+    arrayMissing(trip[f], trip[`${f}_${lang}`]),
+  )
+  return { text, arrays }
+}
+
+function missingDayFields(day: any, lang: Lang) {
+  return (["title", "content"] as const).filter(
+    (f) => has(day[f]) && !has(day[`${f}_${lang}`]),
+  )
+}
+
+function needsTranslation(trip: any, days: any[], languages: Lang[]) {
+  return languages.some((lang) => {
+    const { text, arrays } = missingTripFields(trip, lang)
+    return (
+      text.length > 0 ||
+      arrays.length > 0 ||
+      days.some((day) => missingDayFields(day, lang).length > 0)
+    )
+  })
+}
+
+/** One model call for a set of fields; missing keys retried one by one. */
+async function translateBatch(fields: Field[], lang: Lang) {
+  if (fields.length === 0) return {} as Record<string, string>
+  const first = await translateFields({ fields, targetLanguage: lang, sourceLanguage: "en" })
+  const translations = { ...first.translations }
+  const retries = first.missingKeys
+    .filter((key) => !(key in translations))
+    .map((key) => async () => {
+      const original = fields.find((f) => f.field === key)
+      if (!original) return
+      try {
+        const retry = await translateFields({ fields: [original], targetLanguage: lang, sourceLanguage: "en" })
+        if (retry.translations[key]) translations[key] = retry.translations[key]
+      } catch (e) {
+        console.error(`[translate-trips] Retry failed for ${key}:`, e)
+      }
+    })
+  await runWithConcurrency(retries, AI_CONCURRENCY)
+  return translations
 }
 
 async function translateTrip(
-  baseUrl: string,
-  trip: TripToTranslate,
+  trip: any,
+  days: any[],
   supabase: any,
-  languages: string[]
+  languages: Lang[],
 ): Promise<boolean> {
-  const updates: Record<string, any> = {}
-  const translateKo = languages.includes("ko")
-  const translateDe = languages.includes("de")
+  let ok = true
+  const tripUpdates: Record<string, unknown> = {}
 
-  // Only translate fields that are missing for requested languages
-  const fieldsToTranslateKo: { field: string; text: string; fieldType: string }[] = []
-  const fieldsToTranslateDe: { field: string; text: string; fieldType: string }[] = []
+  for (const lang of languages) {
+    const { text, arrays } = missingTripFields(trip, lang)
 
-  if (trip.title) {
-    if (translateKo && !trip.title_ko) fieldsToTranslateKo.push({ field: "title_ko", text: trip.title, fieldType: "title" })
-    if (translateDe && !trip.title_de) fieldsToTranslateDe.push({ field: "title_de", text: trip.title, fieldType: "title" })
-  }
-  if (trip.description) {
-    if (translateKo && !trip.description_ko) fieldsToTranslateKo.push({ field: "description_ko", text: trip.description, fieldType: "description" })
-    if (translateDe && !trip.description_de) fieldsToTranslateDe.push({ field: "description_de", text: trip.description, fieldType: "description" })
-  }
-  if (trip.refund_policy) {
-    if (translateKo && !trip.refund_policy_ko) fieldsToTranslateKo.push({ field: "refund_policy_ko", text: trip.refund_policy, fieldType: "description" })
-    if (translateDe && !trip.refund_policy_de) fieldsToTranslateDe.push({ field: "refund_policy_de", text: trip.refund_policy, fieldType: "description" })
-  }
-  if (trip.overview_content) {
-    if (translateKo && !trip.overview_content_ko) fieldsToTranslateKo.push({ field: "overview_content_ko", text: trip.overview_content, fieldType: "description" })
-    if (translateDe && !trip.overview_content_de) fieldsToTranslateDe.push({ field: "overview_content_de", text: trip.overview_content, fieldType: "description" })
-  }
+    // Long text fields one per call, so one big body can't crowd out the rest.
+    const short: Field[] = []
+    const long: Field[] = []
+    for (const f of text) {
+      const payload = { field: `${f}_${lang}`, text: trip[f], fieldType: TEXT_FIELDS[f] }
+      if (TEXT_FIELDS[f] === "description") long.push(payload)
+      else short.push(payload)
+    }
+    const arrayFields: Field[] = arrays.flatMap((f) =>
+      items(trip[f]).map((text, i) => ({ field: `${f}__${i}`, text, fieldType: ARRAY_FIELDS[f] })),
+    )
 
-  // Batch translate Korean and German fields in parallel (only for requested languages)
-  const [koResult, deResult] = await Promise.all([
-    translateKo && fieldsToTranslateKo.length > 0 
-      ? fetch(`${baseUrl}/api/translate/batch`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fields: fieldsToTranslateKo,
-            targetLanguage: "ko",
-            sourceLanguage: "en",
-          }),
-        }).then(r => r.ok ? r.json() : null).catch(() => null)
-      : null,
-    translateDe && fieldsToTranslateDe.length > 0
-      ? fetch(`${baseUrl}/api/translate/batch`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            fields: fieldsToTranslateDe,
-            targetLanguage: "de",
-            sourceLanguage: "en",
-          }),
-        }).then(r => r.ok ? r.json() : null).catch(() => null)
-      : null,
-  ])
+    const tasks = [
+      () => translateBatch(short, lang),
+      () => translateBatch(arrayFields, lang),
+      ...long.map((f) => () => translateBatch([f], lang)),
+    ]
+    let results: Record<string, string>[]
+    try {
+      results = await runWithConcurrency(tasks, AI_CONCURRENCY)
+    } catch (e) {
+      console.error(`[translate-trips] Trip ${trip.id} (${lang}) failed:`, e)
+      ok = false
+      continue
+    }
+    const translated = Object.assign({}, ...results) as Record<string, string>
 
-  if (koResult?.translations) Object.assign(updates, koResult.translations)
-  if (deResult?.translations) Object.assign(updates, deResult.translations)
+    for (const f of text) {
+      if (translated[`${f}_${lang}`]) tripUpdates[`${f}_${lang}`] = translated[`${f}_${lang}`]
+    }
+    for (const f of arrays) {
+      const list = items(trip[f]).map((_, i) => translated[`${f}__${i}`])
+      // All or nothing: a partial array would misalign with the English.
+      if (list.every(has)) tripUpdates[`${f}_${lang}`] = list
+      else ok = false
+    }
 
-  // Translate highlights arrays if needed (in parallel, only for requested languages)
-  if (trip.highlights?.length) {
-    const needsKo = translateKo && !trip.highlights_ko?.length
-    const needsDe = translateDe && !trip.highlights_de?.length
-
-    if (needsKo || needsDe) {
-      const highlightPromises = trip.highlights.filter(h => h.trim()).map(async (h) => {
-        const results: { ko?: string; de?: string } = {}
-        const promises: Promise<void>[] = []
-
-        if (needsKo) {
-          promises.push(
-            fetch(`${baseUrl}/api/translate`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: h, targetLanguage: "ko", sourceLanguage: "en", fieldType: "highlights" }),
-            }).then(r => r.ok ? r.json() : null).then(data => { results.ko = data?.translation || h }).catch(() => { results.ko = h })
-          )
+    for (const day of days) {
+      const fields = missingDayFields(day, lang).map((f) => ({
+        field: `${f}_${lang}`,
+        text: day[f],
+        fieldType: f === "title" ? "title" : "description",
+      }))
+      if (fields.length === 0) continue
+      try {
+        const dayTranslations = await translateBatch(fields, lang)
+        if (Object.keys(dayTranslations).length > 0) {
+          const { error } = await supabase
+            .from("trip_itinerary_days")
+            .update(dayTranslations)
+            .eq("id", day.id)
+          if (error) {
+            console.error(`[translate-trips] Error updating day ${day.id}:`, error)
+            ok = false
+          }
         }
-        if (needsDe) {
-          promises.push(
-            fetch(`${baseUrl}/api/translate`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ text: h, targetLanguage: "de", sourceLanguage: "en", fieldType: "highlights" }),
-            }).then(r => r.ok ? r.json() : null).then(data => { results.de = data?.translation || h }).catch(() => { results.de = h })
-          )
-        }
-
-        await Promise.all(promises)
-        return results
-      })
-
-      const highlightResults = await Promise.all(highlightPromises)
-      if (needsKo) updates.highlights_ko = highlightResults.map(r => r.ko || '')
-      if (needsDe) updates.highlights_de = highlightResults.map(r => r.de || '')
+        if (Object.keys(dayTranslations).length < fields.length) ok = false
+      } catch (e) {
+        console.error(`[translate-trips] Day ${day.id} (${lang}) failed:`, e)
+        ok = false
+      }
     }
   }
 
-  // Update if we have translations
-  if (Object.keys(updates).length > 0) {
-    const { error } = await supabase.from("trips").update(updates).eq("id", trip.id)
+  if (Object.keys(tripUpdates).length > 0) {
+    const { error } = await supabase.from("trips").update(tripUpdates).eq("id", trip.id)
     if (error) {
-      console.error(`Error updating trip ${trip.id}:`, error)
+      console.error(`[translate-trips] Error updating trip ${trip.id}:`, error)
       return false
     }
   }
-
-  return true
+  return ok
 }
 
 export async function POST(request: Request) {
@@ -154,48 +193,65 @@ export async function POST(request: Request) {
     const userType = await getUserType()
 
     if (userType !== "admin") {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), { 
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
-        headers: { "Content-Type": "application/json" }
+        headers: { "Content-Type": "application/json" },
       })
     }
 
-    // Parse languages from request body
-    let languages: string[] = ["ko", "de"] // Default to both
+    let languages: Lang[] = ["ko", "de"]
     try {
       const body = await request.json()
-      if (body.languages && Array.isArray(body.languages) && body.languages.length > 0) {
-        languages = body.languages.filter((l: string) => ["ko", "de"].includes(l))
+      if (Array.isArray(body.languages) && body.languages.length > 0) {
+        languages = body.languages.filter((l: string): l is Lang => l === "ko" || l === "de")
       }
     } catch {
-      // Use default languages if no body
+      // No body: both languages.
     }
 
-    const headersList = await headers()
-    const host = headersList.get("host") || "localhost:3000"
-    const protocol = process.env.NODE_ENV === "production" ? "https" : "http"
-    const baseUrl = `${protocol}://${host}`
-
-    // Get all trips with their translation status
-    const { data: allTrips } = await supabase
+    const columns = ["id", "title"]
+    for (const f of [...Object.keys(TEXT_FIELDS), ...Object.keys(ARRAY_FIELDS)]) {
+      if (f !== "title") columns.push(f)
+      columns.push(`${f}_ko`, `${f}_de`)
+    }
+    const { data: allTrips, error: tripsError } = await supabase
       .from("trips")
-      .select("id, title, description, location, refund_policy, overview_content, highlights, title_ko, title_de, description_ko, description_de, refund_policy_ko, refund_policy_de, overview_content_ko, overview_content_de, highlights_ko, highlights_de")
+      .select(columns.join(", "))
       .not("title", "is", null)
+    if (tripsError) {
+      console.error("[translate-trips] Error loading trips:", tripsError)
+      return new Response(JSON.stringify({ error: "Failed to load trips" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      })
+    }
 
-    // Filter to only trips that actually need translation for selected languages
-    const trips = (allTrips || []).filter(t => needsTranslation(t, languages))
+    // Itinerary days, grouped by trip. An error (migration 065 not run) just
+    // means there are none to translate.
+    const { data: dayRows } = await supabase
+      .from("trip_itinerary_days")
+      .select("id, trip_id, title, title_ko, title_de, content, content_ko, content_de")
+    const daysByTrip = new Map<string, any[]>()
+    for (const day of dayRows || []) {
+      daysByTrip.set(day.trip_id, [...(daysByTrip.get(day.trip_id) || []), day])
+    }
+
+    const trips = (allTrips || []).filter((t: any) =>
+      needsTranslation(t, daysByTrip.get(t.id) || [], languages),
+    )
     const totalTrips = trips.length
     const skipped = (allTrips?.length || 0) - totalTrips
 
     if (totalTrips === 0) {
-      return new Response(JSON.stringify({ 
-        type: "complete",
-        success: true,
-        message: `All ${skipped} trips are already fully translated`,
-        results: { total: 0, translated: 0, skipped, errors: 0 }
-      }), {
-        headers: { "Content-Type": "application/json" }
-      })
+      return new Response(
+        JSON.stringify({
+          type: "complete",
+          success: true,
+          message: `All ${skipped} trips are already fully translated`,
+          results: { total: 0, translated: 0, skipped, errors: 0 },
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      )
     }
 
     const encoder = new TextEncoder()
@@ -206,22 +262,24 @@ export async function POST(request: Request) {
         }
 
         const results = { total: totalTrips, translated: 0, errors: 0 }
-
-        const langNames = languages.map(l => l === "ko" ? "Korean" : "German").join(" & ")
+        const langNames = languages.map((l) => (l === "ko" ? "Korean" : "German")).join(" & ")
         sendProgress({
           type: "progress",
           completed: 0,
           total: totalTrips,
-          message: `Translating ${totalTrips} trips to ${langNames} (${skipped} already complete)...`
+          message: `Translating ${totalTrips} trips to ${langNames} (${skipped} already complete)...`,
         })
 
-        // Process in batches for speed
         for (let i = 0; i < trips.length; i += BATCH_SIZE) {
           const batch = trips.slice(i, i + BATCH_SIZE)
           const batchResults = await Promise.all(
-            batch.map(trip => translateTrip(baseUrl, trip, supabase, languages))
+            batch.map((trip: any) =>
+              translateTrip(trip, daysByTrip.get(trip.id) || [], supabase, languages).catch((e) => {
+                console.error(`[translate-trips] Trip ${trip.id} failed:`, e)
+                return false
+              }),
+            ),
           )
-          
           for (const success of batchResults) {
             if (success) results.translated++
             else results.errors++
@@ -232,33 +290,36 @@ export async function POST(request: Request) {
             type: "progress",
             completed,
             total: totalTrips,
-            message: `Translating trips... (${completed}/${totalTrips})`
+            message: `Translating trips... (${completed}/${totalTrips})`,
           })
         }
 
         sendProgress({
           type: "complete",
-          success: true,
-          message: `Translated ${results.translated} trips to ${langNames} (${skipped} were already complete)`,
-          results
+          success: results.errors === 0,
+          message:
+            results.errors === 0
+              ? `Translated ${results.translated} trips to ${langNames} (${skipped} were already complete)`
+              : `Translated ${results.translated} of ${totalTrips} trips to ${langNames}; ${results.errors} had fields that could not be translated — run it again to retry them.`,
+          results,
         })
 
         controller.close()
-      }
+      },
     })
 
     return new Response(stream, {
       headers: {
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
+        Connection: "keep-alive",
       },
     })
   } catch (error) {
     console.error("Error in translate-trips:", error)
     return new Response(JSON.stringify({ error: "Translation failed" }), {
       status: 500,
-      headers: { "Content-Type": "application/json" }
+      headers: { "Content-Type": "application/json" },
     })
   }
 }

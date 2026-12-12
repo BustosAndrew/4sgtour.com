@@ -130,7 +130,21 @@
     "overview": "개요",
     "defaultOverview": "이 프리미어 여행지에서 잊지 못할 골프 모험을 경험하세요. 세계적 수준의 시설, 멋진 전망, 뛰어난 서비스를 갖춘 이 코스는 완벽한 골프 여행에 필요한 모든 것을 제공합니다.",
     "highlights": "하이라이트",
-    "accommodation": "숙박 시설"
+    "accommodation": "숙박 시설",
+    "onThisPage": "이 페이지에서",
+    "tripHighlights": "여행 하이라이트",
+    "golfCourses": "골프 코스",
+    "holes": "{count}홀",
+    "travelItinerary": "여행 일정",
+    "expandAllDays": "전체 일정 펼치기",
+    "collapseAllDays": "전체 일정 접기",
+    "day": "일차",
+    "detailsComingSoon": "자세한 내용은 곧 안내됩니다.",
+    "whatsIncluded": "포함 사항",
+    "whatsNotIncluded": "불포함 사항",
+    "accommodations": "숙박 시설",
+    "packages": "패키지",
+    "contactUs": "문의하기"
   },
   "tournaments": {
     "names": {

@@ -36,6 +36,8 @@ import {
   type ProRecommendedValue,
 } from "@/components/admin/pro-recommended-field"
 import { PRO_RECOMMENDED_REGION_LABELS } from "@/lib/pro-recommended"
+import { TripLayoutFields } from "@/components/admin/trip-layout-fields"
+import { emptyTripLayout, tripLayoutToBody, type TripLayoutState } from "@/lib/trip-layout"
 import {
   SingleSurchargeField,
   isValidSurcharge,
@@ -161,6 +163,8 @@ export function CreateTripForm() {
   const [highlights, setHighlights] = useState<string[]>([])
   const [highlightsKo, setHighlightsKo] = useState<string[]>([])
   const [highlightsDe, setHighlightsDe] = useState<string[]>([])
+  // Trip page layout: intro, itinerary, included / not included (migration 065)
+  const [layout, setLayout] = useState<TripLayoutState>(emptyTripLayout)
   const [coursePhotos, setCoursePhotos] = useState<string[]>([])
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [photos, setPhotos] = useState({
@@ -539,6 +543,7 @@ export function CreateTripForm() {
           ...(germanData.refund_policy_de?.trim() && { refund_policy_de: germanData.refund_policy_de }),
           ...(germanData.location_de?.trim() && { location_de: germanData.location_de }),
           ...(highlightsDe.some((h) => h.trim()) && { highlights_de: highlightsDe.filter((h) => h.trim() !== "") }),
+          ...tripLayoutToBody(layout),
           max_guests: Number(formData.max_guests),
           max_days: formData.max_days ? Number(formData.max_days) : null,
           min_days_advance: formData.min_days_advance
@@ -1168,6 +1173,9 @@ export function CreateTripForm() {
                 )
               )}
             </div>
+
+            {/* Trip page layout: intro, itinerary, included / not included */}
+            <TripLayoutFields value={layout} onChange={setLayout} activeLang={activeLanguage} />
 
             <div className="space-y-3">
               <Label className="text-base text-foreground">
