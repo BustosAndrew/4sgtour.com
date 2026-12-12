@@ -500,9 +500,13 @@ the old page, by the user's decision (2026-12-12). Below `xl` it follows Package
 - Fallbacks for trips not yet filled in: the intro falls back to `overview_content` /
   `description` split on blank lines, and when both lists are empty the included / not-included
   meal, transport and service options stand in. `overview_content` and `description` are kept.
-- English layout data for the existing 73 trips was curated from their free text on 2026-12-12,
-  to be written by a one-off script (not in the repo) once `065` has run; Korean / German then
-  come from "Translate all".
+- The existing 73 trips were backfilled on 2026-12-12 with English layout data curated from their
+  free text (one-off script, not in the repo; `065` was applied the same day). Korean / German
+  come from "Translate all"; the backfill cleared `highlights_ko`/`_de` where it rewrote the
+  English highlights.
+- `TripDetailView` is a client component reading the `tripDetails` namespace, so `tripDetails` is
+  in `clientNamespaces` ([lib/i18n/config.ts](lib/i18n/config.ts)) — without it every label on
+  the page renders as its raw key.
 
 ### Homepage videos
 
@@ -638,9 +642,8 @@ there is no migration runner and no local Supabase instance. Numbers have collid
 (two `043_`, `044_`, `045_`, `046_`, `050_`, `052_` files exist), so pick the next unused number
 and don't assume ordering is total. `065` is the highest so far. `065`
 (`trips.overview_intro` / `trip_includes` / `trip_excludes` + `trip_itinerary_days`, see
-[Trip page layout](#trip-page-layout)) was written on 2026-12-12 and must run *before* its code
-ships: the trip create / edit forms always send the new columns, so without it saving a trip
-fails (the public trip page and the admin edit page read it tolerantly). `064`
+[Trip page layout](#trip-page-layout)) was written and applied on 2026-12-12; its code depends
+on it — the trip create / edit forms always send the new columns. `064`
 (`trips.pro_recommended_region`, this repo only — but the number is taken in the shared database)
 was written on 2026-12-09 and must run *before* its code ships: the edit form always sends the
 column and the destination listings (in all three repos) filter on it, so without it saving a

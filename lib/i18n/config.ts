@@ -41,6 +41,7 @@ export const clientNamespaces = [
   'tigerBooking',
   'tournaments',
   'tripCard',
+  'tripDetails',
 ] as const
 
 type MessageTree = { [key: string]: string | MessageTree }

@@ -138,7 +138,7 @@
     "travelItinerary": "Reiseverlauf",
     "expandAllDays": "Alle Tage aufklappen",
     "collapseAllDays": "Alle Tage zuklappen",
-    "day": "Tag",
+    "dayNumber": "Tag {n}",
     "detailsComingSoon": "Details folgen in Kürze.",
     "whatsIncluded": "Inklusivleistungen",
     "whatsNotIncluded": "Nicht inbegriffen",

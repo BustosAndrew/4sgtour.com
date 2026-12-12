@@ -365,7 +365,7 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
                         className="text-left text-sm font-semibold text-[#735c38] sm:text-base"
                         style={body}
                       >
-                        {t('day')} {i + 1}: {day.title}
+                        {t('dayNumber', { n: i + 1 })}: {day.title}
                       </AccordionTrigger>
                       <AccordionContent>
                         <p

@@ -138,7 +138,7 @@
     "travelItinerary": "여행 일정",
     "expandAllDays": "전체 일정 펼치기",
     "collapseAllDays": "전체 일정 접기",
-    "day": "일차",
+    "dayNumber": "{n}일차",
     "detailsComingSoon": "자세한 내용은 곧 안내됩니다.",
     "whatsIncluded": "포함 사항",
     "whatsNotIncluded": "불포함 사항",

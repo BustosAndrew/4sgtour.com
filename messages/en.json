@@ -138,7 +138,7 @@
     "travelItinerary": "Travel Itinerary",
     "expandAllDays": "Expand all days",
     "collapseAllDays": "Collapse all days",
-    "day": "Day",
+    "dayNumber": "Day {n}",
     "detailsComingSoon": "Details coming soon.",
     "whatsIncluded": "What's Included",
     "whatsNotIncluded": "What's Not Included",
