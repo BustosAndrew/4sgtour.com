@@ -27,9 +27,9 @@ export function SiteFooter() {
   }
 
   return (
-    <footer className="bg-[#22333b] text-white">
+    <footer className="bg-[#22333b] text-white hyphens-auto">
       <div className="container py-26">
-        <div className="grid gap-8 md:grid-cols-[1.2fr_1fr_0.8fr_1fr] md:gap-x-10">
+        <div className="grid gap-8 md:grid-cols-2 md:gap-x-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1fr)]">
           {/* Column 1: Logo, Social Icons, Branch Sites */}
           <div>
             <div className="mb-6">
@@ -297,8 +297,9 @@ export function SiteFooter() {
             </ul>
           </div>
 
-          {/* Column 4: Customer Service */}
-          <div>
+          {/* Column 4: Customer Service — addresses and numbers may wrap anywhere,
+              or the narrow column at tablet widths pushes the page sideways */}
+          <div className="[overflow-wrap:anywhere]">
             <h2 className="mb-2 font-sans uppercase text-[#EAE0D6] text-[14px] font-bold underline underline-offset-4">
               {t('customerService')}
             </h2>

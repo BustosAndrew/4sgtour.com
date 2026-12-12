@@ -536,6 +536,11 @@ right-hand column as on the old page). Sections with no data are left out.
 - `TripDetailView` is a client component reading the `tripDetails` namespace, so `tripDetails` is
   in `clientNamespaces` ([lib/i18n/config.ts](lib/i18n/config.ts)) — without it every label on
   the page renders as its raw key.
+- **Size for German** (2026-12-12). The "On This Page" sidebar on both the trip and the event
+  page is `lg:w-[17rem] xl:w-72` so its longest label, "Rückerstattungsrichtlinie", fits on one
+  line — don't narrow it. `hyphens-auto` can't be relied on: Chrome often has no German
+  hyphenation dictionary, and `break-words` then cuts words mid-letter. The site footer is two
+  columns on tablets and four from `lg`; at 768 px four columns pushed every German page sideways.
 
 ### Homepage videos
 

@@ -181,9 +181,11 @@ export function EventDetailView({
   }
 
   return (
-    <div>
+    // break-words: a word that still can't fit (no hyphenation point) breaks
+    // rather than overflowing; long German compounds hyphenate via hyphens-auto.
+    <div className="break-words">
       {/* Hero Banner - always use the tournament-level hero image, includes 100px top padding for fixed header */}
-      <section className="relative h-[55vh] sm:h-[50vh] md:h-[55vh] w-full pt-[100px]">
+      <section className="relative h-[55vh] min-h-[22rem] sm:h-[50vh] md:h-[55vh] w-full pt-[100px]">
         <img
           src={tournamentHeroImage || '/placeholder.svg'}
           alt={eventTitle}
@@ -200,7 +202,7 @@ export function EventDetailView({
           {/* White divider under date */}
           <div className="mx-auto mt-3 h-[3px] w-[50px] bg-white" />
           <h1
-            className="mt-4 text-center text-3xl italic text-white sm:text-4xl md:text-5xl lg:text-6xl text-balance"
+            className="mt-4 text-center text-3xl italic text-white hyphens-auto sm:text-4xl md:text-5xl lg:text-6xl text-balance"
             style={{ fontFamily: 'var(--font-display-alt)' }}
           >
             {titleCase(eventTitle)}
@@ -234,7 +236,7 @@ export function EventDetailView({
               style={{ fontFamily: 'var(--font-body)' }}
             >
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8a8272]" />
-              <span className="underline underline-offset-2 decoration-[#8a8272]">
+              <span className="min-w-0 underline underline-offset-2 decoration-[#8a8272] hyphens-auto">
                 {item.label}
               </span>
             </a>
@@ -255,8 +257,8 @@ export function EventDetailView({
       <section className="bg-[#fffff8] py-10 sm:py-14 md:py-16">
         <div className="flex">
           {/* Desktop Sidebar - flush left (hidden below lg) */}
-          <aside className="hidden lg:block lg:w-60 lg:shrink-0">
-            <div className="sticky top-28 bg-[#f2f0eb] px-6 py-8 ml-6 xl:ml-12">
+          <aside className="hidden lg:block lg:w-[17rem] lg:shrink-0 xl:w-72">
+            <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto bg-[#f2f0eb] px-5 py-8 ml-6 xl:ml-8">
               <p
                 className="text-sm font-bold uppercase tracking-wider text-[#2c2c2c]"
                 style={{ fontFamily: 'var(--font-body)' }}
@@ -277,11 +279,11 @@ export function EventDetailView({
                   <a
                     key={item.id}
                     href={`#${item.id}`}
-                    className="flex items-center gap-3 text-sm text-[#2c2c2c] transition-colors hover:text-[#495c48]"
+                    className="flex items-center gap-2.5 text-sm text-[#2c2c2c] transition-colors hover:text-[#495c48]"
                     style={{ fontFamily: 'var(--font-body)' }}
                   >
                     <ChevronRight className="h-4 w-4 shrink-0 text-[#8a8272]" />
-                    <span className="underline underline-offset-2 decoration-[#8a8272]">
+                    <span className="min-w-0 underline underline-offset-2 decoration-[#8a8272] hyphens-auto">
                       {item.label}
                     </span>
                   </a>
@@ -290,7 +292,7 @@ export function EventDetailView({
               <div className="mt-8">
                 <Link
                   href="/contact"
-                  className="inline-block w-full bg-[#495c48] px-6 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[#3a4a3b]"
+                  className="inline-block w-full bg-[#495c48] px-3 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[#3a4a3b]"
                   style={{ fontFamily: 'var(--font-body)' }}
                 >
                   {t('contactUs')}
@@ -349,7 +351,7 @@ export function EventDetailView({
             {eventHighlights && eventHighlights.length > 0 && (
               <div id={sectionIds.highlights} className="mt-12 scroll-mt-28">
                 <h3
-                  className="text-base font-bold uppercase tracking-wide text-[#735c38] sm:text-lg"
+                  className="text-base font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-lg"
                   style={{ fontFamily: 'var(--font-body)' }}
                 >
                   {t('tripHighlights')}:
@@ -373,7 +375,7 @@ export function EventDetailView({
             {itineraryDays.length > 0 && (
               <div id={sectionIds.itinerary} className="mt-12 scroll-mt-28">
                 <h3
-                  className="text-base font-bold uppercase tracking-wide text-[#735c38] sm:text-lg"
+                  className="text-base font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-lg"
                   style={{ fontFamily: 'var(--font-body)' }}
                 >
                   {t('travelItinerary')}:
@@ -438,7 +440,7 @@ export function EventDetailView({
               (eventExcludes && eventExcludes.length > 0)) && (
               <div id={sectionIds.includes} className="mt-12 scroll-mt-28">
                 <h3
-                  className="text-base font-bold uppercase tracking-wide text-[#735c38] sm:text-lg"
+                  className="text-base font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-lg"
                   style={{ fontFamily: 'var(--font-body)' }}
                 >
                   {t('whatsIncluded')}:
@@ -462,7 +464,7 @@ export function EventDetailView({
                 {eventExcludes && eventExcludes.length > 0 && (
                   <>
                     <h3
-                      className="mt-6 text-base font-bold uppercase tracking-wide text-[#735c38] sm:text-lg"
+                      className="mt-6 text-base font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-lg"
                       style={{ fontFamily: 'var(--font-body)' }}
                     >
                       {t('whatsNotIncluded')}:
@@ -488,7 +490,7 @@ export function EventDetailView({
             {hotelGalleryImages.length > 0 && (
               <div id={sectionIds.accommodations} className="mt-12 scroll-mt-28">
                 <h3
-                  className="text-base font-bold uppercase tracking-wide text-[#735c38] sm:text-lg"
+                  className="text-base font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-lg"
                   style={{ fontFamily: 'var(--font-body)' }}
                 >
                   {t('accommodations')}:
@@ -506,7 +508,7 @@ export function EventDetailView({
             {pricingTiers.length > 0 && (
               <div id={sectionIds.pricing} className="mt-12 scroll-mt-28">
                 <h3
-                  className="text-base font-bold uppercase tracking-wide text-[#735c38] sm:text-lg"
+                  className="text-base font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-lg"
                   style={{ fontFamily: 'var(--font-body)' }}
                 >
                   {t('packages')}
@@ -529,9 +531,9 @@ export function EventDetailView({
                         key={tier.id}
                         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border border-[#e5e5e5] border-l-4 border-l-[#495c48] bg-white px-6 py-6 sm:px-8 sm:py-7"
                       >
-                        <div className="flex-1">
+                        <div className="min-w-0 flex-1">
                           <p
-                            className="text-lg font-bold uppercase tracking-wide text-[#735c38] sm:text-xl"
+                            className="text-lg font-bold uppercase tracking-wide text-[#735c38] hyphens-auto sm:text-xl"
                             style={{ fontFamily: 'var(--font-body)' }}
                           >
                             {tierName}
