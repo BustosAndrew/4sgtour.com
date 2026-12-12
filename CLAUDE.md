@@ -251,24 +251,27 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
 - The route rejects placeholder-looking output and returns `null`; callers must skip persisting
   it rather than writing a broken half-localized value.
 - Existing translations are not overwritten by `autoTranslateNamedRows`.
-- **Admin → Courses → "Translate all"** (`/api/admin/translate-trips`) calls the translation
-  helpers in-process and only fills what's missing, never overwriting a translation. The work
-  lives in [lib/translate-all-trips.ts](lib/translate-all-trips.ts): `TRIP_TEXT_FIELDS`,
-  `TRIP_ARRAY_FIELDS` and `TRIP_CHILD_TABLES` list every translatable column the trip page
-  shows (trip fields, packages, golf courses, meal / transport / service options, add-ons,
-  itinerary days) — **a new translatable trip column or child table must be added there**, or
-  "Translate all" silently skips it. Missing fields are packed into model calls of ≤ 4000
-  characters / 40 items (dropped keys retried one by one); arrays are written all or nothing.
-  The route stops starting trips after 200 s of its 300 s limit and reports `remaining`; the
-  admin page ([components/admin/admin-courses.tsx](components/admin/admin-courses.tsx)) then
-  calls it again by itself, run after run, until nothing is left or a run gets nothing done
-  (max 20 runs). It runs from the browser, so the tab has to stay open.
-  It used to `fetch()` the admin-only `/api/translate*` routes without the admin's cookies,
-  so every call got a 403 and it copied the English into `highlights_ko`/`_de`. An array whose
-  every item equals the English is therefore treated as untranslated, both there and in the
-  per-trip dirty check ([lib/translation-dirty.ts](lib/translation-dirty.ts)). Before
-  2026-12-12 it skipped the child tables and made one call per itinerary day, so it timed out
-  silently.
+- **Admin → Courses → the two "Translate all" buttons** (`/api/admin/translate-trips`,
+  `/api/admin/translate-tournaments`) call the translation helpers in-process and only fill
+  what's missing, never overwriting a translation. What each translates is a config in
+  [lib/translate-all.ts](lib/translate-all.ts): `TRIP_TRANSLATION` (trip fields, packages, golf
+  courses, meal / transport / service options, add-ons, itinerary days) and
+  `TOURNAMENT_EVENT_TRANSLATION` (event fields, itinerary days, pricing tiers; tournament names
+  come from `messages/*.json`, not the DB) — **a new translatable column or child table must be
+  added to its config**, or "Translate all" silently skips it. Missing fields are packed into
+  model calls of ≤ 4000 characters / 40 items (dropped keys retried one by one); arrays are
+  written all or nothing.
+  Both routes share [lib/translate-all-response.ts](lib/translate-all-response.ts): a run stops
+  starting rows after 200 s of its 300 s limit and reports `remaining`, and the admin page calls
+  it again by itself ([lib/run-translate-all.ts](lib/run-translate-all.ts)) until nothing is
+  left or a run gets nothing done (max 20 runs). It runs from the browser, so the tab has to
+  stay open.
+  Both used to `fetch()` the admin-only `/api/translate*` routes without the admin's cookies,
+  so every call got a 403 and they copied the English into the `_ko`/`_de` arrays. An array
+  whose every item equals the English is therefore treated as untranslated, both there and in
+  the per-trip dirty check ([lib/translation-dirty.ts](lib/translation-dirty.ts)). Before
+  2026-12-12 they also skipped child tables, and the trips one made one call per itinerary day,
+  so it timed out silently.
 
 ### Payments
 
