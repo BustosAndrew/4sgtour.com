@@ -156,6 +156,7 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
     },
     trip.accommodationImage && { id: 'accommodations', label: t('accommodations') },
     { id: 'packages', label: t('packages') },
+    trip.refundPolicy && { id: 'refund-policy', label: t('refundPolicy') },
   ].filter(Boolean) as { id: string; label: string }[]
 
   const bookHref = (packageId?: string) =>
@@ -488,9 +489,10 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
               </div>
             </div>
 
-            {/* Refund Policy — at the very bottom, after the packages. */}
+            {/* Refund Policy — at the very bottom, after the packages; linked
+                from "On This Page" so it's easy to find. */}
             {trip.refundPolicy && (
-              <div className="mt-12">
+              <div id="refund-policy" className="mt-12 scroll-mt-28">
                 <RefundPolicy text={trip.refundPolicy} title={t('refundPolicy')} />
               </div>
             )}
