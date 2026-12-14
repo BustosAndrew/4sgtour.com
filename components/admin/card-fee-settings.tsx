@@ -7,7 +7,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { CreditCard, Loader2 } from "lucide-react"
 import { isValidCardFee } from "@/components/admin/card-fee-field"
-import { CANADIAN_CARD_FEE_CAP_PERCENT, MAX_CARD_FEE_PERCENT } from "@/lib/booking-price"
+import {
+  CANADA_QUEBEC_FEE_RULES,
+  CANADIAN_CARD_FEE_CAP_PERCENT,
+  MAX_CARD_FEE_PERCENT,
+} from "@/lib/booking-price"
 
 /**
  * Admin → Payments: the default credit card fee for new trips, optionally
@@ -79,8 +83,11 @@ export function CardFeeSettings() {
           </h3>
           <p className="max-w-2xl text-sm text-muted-foreground">
             Default for new trips and custom packages. Each trip can set its own on its
-            edit page. Debit and prepaid cards are never charged it, Canadian credit cards
-            pay at most {CANADIAN_CARD_FEE_CAP_PERCENT}%, and bank transfers have no fee.
+            edit page. Debit and prepaid cards are never charged it,{" "}
+            {CANADA_QUEBEC_FEE_RULES
+              ? `Canadian credit cards pay at most ${CANADIAN_CARD_FEE_CAP_PERCENT}%, `
+              : ""}
+            and bank transfers have no fee.
             Bookings already made keep the fee they were made with.
           </p>
           {tripsUsingOther !== null && saved !== null && tripsUsingOther > 0 && (

@@ -614,7 +614,7 @@ Payment Intent: ${paymentIntentId || 'n/a'}`,
  * this fills it in.
  */
 export async function handleBalanceChargeSucceeded(paymentIntent: Stripe.PaymentIntent) {
-  // An admin's "Charge extra amount" (lib/extra-charge.ts): a bank debit
+  // A missed card fee charged on its own (lib/extra-charge.ts): a bank debit
   // settling. Card ones are already recorded; this does nothing for them.
   if (paymentIntent.metadata?.type === 'extra_charge') {
     await settleExtraCharge(supabase, paymentIntent, 'succeeded')
@@ -638,6 +638,11 @@ export async function handleBalanceChargeSucceeded(paymentIntent: Stripe.Payment
       remaining_balance_charged: true,
       remaining_balance_charged_at: now,
       total_paid: Number(booking.total_paid || 0) + amount,
+      // Fees in the charge (none for a bank debit, unless it caught up a
+      // card fee missed earlier — lib/balance-charge.ts).
+      processing_fee:
+        Number(booking.processing_fee || 0) +
+        Math.max(0, parseFloat(paymentIntent.metadata?.processing_fee || '0') || 0),
       updated_at: now,
     })
     .eq('id', booking.id)

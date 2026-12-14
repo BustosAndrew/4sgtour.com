@@ -374,9 +374,11 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   the percentage it was made with in `booking_details.card_fee_percent`
   (`getBookingCardFeePercent()`; rows from before `062` were all 4%), so editing a trip never
   changes an existing customer's balance charge.
-- **Only credit cards pay it**: none for debit, prepaid or 'unknown' cards (card rules) or a
-  Québec billing address, and at most 2.4% for a Canadian-issued credit card —
-  `cardFeePercentFor(card, bookingPercent)` in [lib/booking-price.ts](lib/booking-price.ts) is
+- **Only credit cards pay it**: none for debit, prepaid or 'unknown' cards (card rules). The
+  Québec exemption and the 2.4% cap for Canadian credit cards are **switched off for now** (the
+  user's decision, 2026-12-14): `CANADA_QUEBEC_FEE_RULES = false` in
+  [lib/booking-price.ts](lib/booking-price.ts) — set it back to `true` to restore both, admin
+  copy included. `cardFeePercentFor(card, bookingPercent)` in [lib/booking-price.ts](lib/booking-price.ts) is
   the one rule. It applies to checkout, SMS links, custom packages, balances and the balance
   auto-charge. Bank (ACH) payments have none. **Never take a card through Stripe Checkout**: a
   Checkout page is priced before the card is entered, so it can't charge a credit card the fee
@@ -434,24 +436,25 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   copy. Custom packages get *Copy package page link* instead — `/package/[id]` is always payable.
   Found on 2026-12-14: the webhook had received nothing since 2026-11-23, so check the endpoint
   is subscribed to the `payment_intent.*` events — card-form payments are recorded only from them.
-- **Charge extra amount** (Admin → Payments, 2026-12-14; `/api/admin/bookings/[id]/extra-charge`,
-  [lib/extra-charge.ts](lib/extra-charge.ts)) charges an amount the admin enters to a paid
-  booking's saved payment method, off-session, with the credit card fee optionally added (same
-  rule as everywhere). GET quotes; POST charges only if `confirmTotalCents` still matches, with a
-  per-dialog idempotency key. Recorded **only** in `booking_details.extra_charges` — never in
-  `total_paid` / `processing_fee` / `remaining_balance`, so the balance charge and cancellation
-  refunds ignore it; refund one in Stripe. Customer and admin are emailed a receipt; a bank debit
-  is settled by the webhook (`metadata.type = 'extra_charge'` is routed to
-  `settleExtraCharge()` before the balance handlers).
-  **Missed card fee**: on opening, the dialog asks `findMissedCardFee()`, which reads each
-  payment already taken from Stripe (deposit / full payment, and the balance once charged), works
-  out the fee the card actually used owed (`cardFeePercentForMethod` × the booking's percentage,
-  so none for debit, prepaid or bank) and compares it with the fee kept (PaymentIntent metadata,
-  else the Checkout session's, less any `settleCardFee` refund). A shortfall is shown per payment
-  with the total; *Charge the missing fee* fills it in and shows the total to confirm. Those
-  charges carry `kind: 'missed_card_fee'`, count against the shortfall, are re-checked by the
-  server (never more than is owed, never a fee on the fee). Found for bookings paid by SMS link
-  before the fee existed (2026-11-19) — tell the customer before charging those.
+- **Missed card fees** (2026-12-14). A payment made by credit card without the booking's fee
+  (SMS links paid before the fee existed, 2026-11-19) leaves that fee owed.
+  [lib/extra-charge.ts](lib/extra-charge.ts) `findMissedCardFee()` reads each payment already
+  taken from Stripe (deposit / full payment, and the balance once charged), works out the fee the
+  card actually used owed (`cardFeePercentForMethod` × the booking's percentage, so none for
+  debit, prepaid or bank) and compares it with the fee kept (PaymentIntent metadata, else the
+  Checkout session's, less any `settleCardFee` refund). `GET /api/admin/payments` runs it for
+  paid rows whose recorded fees look short (`mayHaveMissedCardFee()`, a cheap pre-check) and
+  the card **adds what is owed to Remaining** (`missedCardFee`), with the payment it came from.
+  **Charge now always collects it**: with a balance due it is added to the balance charge
+  (`metadata.missed_card_fee`, counted in `processing_fee`); on a booking paid in full it is
+  charged on its own with `chargeExtra()` (kind `missed_card_fee`, recorded only in
+  `booking_details.extra_charges`, idempotency key per booking per day; a bank debit is settled
+  by the webhook via `metadata.type = 'extra_charge'`). Either way it then counts as collected.
+  Both email a receipt with the fee on its own line. **The daily run never adds it** — it
+  charges the balance and its own fee only. Because it changes the amount, a Charge now with a
+  missed fee on a day the daily run already tried the booking gets Stripe's idempotency error,
+  never a second charge. Tell the customer before collecting one. (A free-amount "Charge extra
+  amount" button existed briefly on 2026-12-14 and was replaced by this.)
 - Stripe's hosted pages, and the card form on `/pay/[id]` and `/package/[id]`, send customers to
   `/checkout/custom/success` — public, because most are guests and `/bookings` requires signing
   in.
@@ -677,7 +680,7 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
 bookings/[id]/schedule, bookings/[id]/charge-balance, bookings/[id]/payment-link,
-bookings/[id]/record-payment, bookings/[id]/extra-charge, settings/card-fee,
+bookings/[id]/record-payment, settings/card-fee,
 home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`

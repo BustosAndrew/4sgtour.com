@@ -53,7 +53,7 @@ export function quoteCardPayment(
   const feePercent = cardFeePercentFor(facts, bookingPercent)
   const feeCents = cardFeeCents(paymentCents, feePercent)
   const feeNote =
-    funding !== 'credit' || bookingPercent <= 0
+    funding !== 'credit' || bookingPercent <= 0 || feePercent >= bookingPercent
       ? null
       : isQuebecAddress(facts)
         ? 'quebec'

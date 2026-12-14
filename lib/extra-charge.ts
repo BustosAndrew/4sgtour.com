@@ -6,22 +6,28 @@ import { Resend } from 'resend'
 import { getFromEmail, getAdminEmail } from '@/lib/site-email'
 import { cardFeeCents, getBookingCardFeePercent } from '@/lib/booking-price'
 import { cardFeePercentForMethod } from '@/lib/stripe-card-fee'
-import { readExtraCharges, type ExtraCharge } from '@/lib/admin-payments'
+import {
+  readExtraCharges,
+  type ExtraCharge,
+  type MissedCardFee,
+  type MissedFeePayment,
+} from '@/lib/admin-payments'
 
-// Admin → Payments → "Charge extra amount": charges an amount the admin
-// enters (an upgrade, a fee that was missed) to the payment method saved on
-// a booking, on top of the trip price. Recorded in
-// booking_details.extra_charges only — never in total_paid / processing_fee /
-// remaining_balance, so the trip figures, the balance auto-charge and the
-// cancellation refund are untouched. Refund an extra charge in Stripe.
+export type { MissedCardFee, MissedFeePayment }
+
+// Card fees a booking should have paid but didn't (findMissedCardFee), and
+// charging one on its own when there is no balance left to add it to
+// (chargeExtra, from Admin → Payments → Charge now on a booking paid in
+// full). Such a charge is recorded in booking_details.extra_charges only —
+// never in total_paid / processing_fee / remaining_balance, so the trip
+// figures and the cancellation refund are untouched. Refund one in Stripe.
+//
+// A missed fee on a booking with a balance due is added to the balance
+// charge instead (lib/balance-charge.ts, metadata.missed_card_fee).
 //
 // Customers agree to later charges on the card form (cardPayment.saveConsent,
 // from 2026-12-14). For bookings made before that, check with the customer
 // first.
-
-/** Charges below Stripe's minimum or above this are refused. */
-export const EXTRA_CHARGE_MIN_CENTS = 50
-export const EXTRA_CHARGE_MAX_CENTS = 50_000_00
 
 export type ExtraChargeKind = 'missed_card_fee' | 'other'
 
@@ -45,61 +51,6 @@ export function methodLabelFor(paymentMethod: Stripe.PaymentMethod): string {
     return `${paymentMethod.us_bank_account.bank_name || 'Bank account'} ••${paymentMethod.us_bank_account.last4}`
   }
   return paymentMethod.type
-}
-
-/**
- * What charging `amountCents` now would take: the amount, plus — only when
- * `applyFee` — the booking's credit card fee if the saved method is a credit
- * card (same rule as everywhere else: none for debit, prepaid, Québec or
- * bank; at most 2.4% for a Canadian credit card).
- */
-export async function quoteExtraCharge(
-  stripe: Stripe,
-  booking: any,
-  amountCents: number,
-  applyFee: boolean,
-): Promise<ExtraChargeQuote> {
-  const paymentMethod = await stripe.paymentMethods.retrieve(booking.stripe_payment_method_id)
-  const feePercent = applyFee
-    ? cardFeePercentForMethod(paymentMethod, getBookingCardFeePercent(booking.booking_details))
-    : 0
-  const feeCents = cardFeeCents(amountCents, feePercent)
-  return {
-    amountCents,
-    feePercent,
-    feeCents,
-    totalCents: amountCents + feeCents,
-    methodLabel: methodLabelFor(paymentMethod),
-    method: { type: paymentMethod.type, funding: paymentMethod.card?.funding ?? null },
-  }
-}
-
-/** One payment already taken on the booking, checked for its card fee. */
-export interface MissedFeePayment {
-  /** "Deposit", "Full payment" or "Balance" */
-  label: string
-  paymentIntentId: string
-  /** Kept by us after any fee refund, in cents */
-  paidCents: number
-  /** paidCents without the fee: what went toward the trip */
-  baseCents: number
-  methodLabel: string
-  /** The fee that applies to the card used (0 for debit, prepaid, bank…) */
-  feePercent: number
-  feeDueCents: number
-  feeChargedCents: number
-  /** feeDueCents − feeChargedCents, never below 0 */
-  missingCents: number
-}
-
-export interface MissedCardFee {
-  /** The booking's own credit card fee (booking_details.card_fee_percent) */
-  bookingPercent: number
-  payments: MissedFeePayment[]
-  /** Missed card fees already charged through this dialog */
-  collectedCents: number
-  /** What is still owed: Σ missingCents − collectedCents, never below 0 */
-  shortfallCents: number
 }
 
 const toCents = (dollars: unknown) =>
@@ -134,9 +85,13 @@ async function feeKeptOn(
  * than the booking's card fee? Each payment already taken (the deposit or
  * full payment, and the balance once charged) is read from Stripe: the card
  * actually used decides the fee, by the same rule as checkout
- * (cardFeePercentFor: none for debit, prepaid, Québec or bank; at most 2.4%
- * for a Canadian credit card). A balance not yet charged is left out — the
- * balance charge adds the right fee itself.
+ * (cardFeePercentFor: none for debit, prepaid or bank). A balance not yet
+ * charged is left out — the balance charge adds the right fee itself, and
+ * Admin → Payments' "Charge now" can add this shortfall to it.
+ *
+ * A charge that caught up a missed fee says so in metadata.missed_card_fee
+ * (an extra charge, or a balance charge): that part counts as collected,
+ * not as the fee of the payment it rode on.
  */
 export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<MissedCardFee> {
   const bookingPercent = getBookingCardFeePercent(booking.booking_details)
@@ -158,6 +113,7 @@ export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<M
   }
 
   const payments: MissedFeePayment[] = []
+  let caughtUpCents = 0
   for (const { id, label } of ids) {
     const paymentIntent = await stripe.paymentIntents.retrieve(id, {
       expand: ['payment_method', 'latest_charge'],
@@ -169,8 +125,11 @@ export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<M
         : null
     const refundedCents = charge?.amount_refunded ?? 0
     const paidCents = Math.max(0, paymentIntent.amount_received - refundedCents)
-    const feeChargedCents = await feeKeptOn(stripe, paymentIntent, refundedCents)
-    const baseCents = Math.max(0, paidCents - feeChargedCents)
+    const feeKeptCents = await feeKeptOn(stripe, paymentIntent, refundedCents)
+    const catchUpCents = Math.min(feeKeptCents, toCents(paymentIntent.metadata?.missed_card_fee))
+    caughtUpCents += catchUpCents
+    const feeChargedCents = feeKeptCents - catchUpCents
+    const baseCents = Math.max(0, paidCents - feeKeptCents)
     const paymentMethod =
       paymentIntent.payment_method && typeof paymentIntent.payment_method === 'object'
         ? paymentIntent.payment_method
@@ -190,9 +149,11 @@ export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<M
     })
   }
 
-  const collectedCents = readExtraCharges(booking.booking_details)
-    .filter((c) => c.kind === 'missed_card_fee' && c.status !== 'failed')
-    .reduce((sum, c) => sum + (Number(c.totalCents) || 0), 0)
+  const collectedCents =
+    caughtUpCents +
+    readExtraCharges(booking.booking_details)
+      .filter((c) => c.kind === 'missed_card_fee' && c.status !== 'failed')
+      .reduce((sum, c) => sum + (Number(c.totalCents) || 0), 0)
   const missing = payments.reduce((sum, p) => sum + p.missingCents, 0)
   return {
     bookingPercent,
@@ -200,6 +161,14 @@ export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<M
     collectedCents,
     shortfallCents: Math.max(0, missing - collectedCents),
   }
+}
+
+/** The receipt line for a missed fee: "Credit card fee (4%) not charged on the deposit". */
+export function missedFeeReason(missed: MissedCardFee): string {
+  const short = missed.payments.filter((p) => p.missingCents > 0)
+  const what = short.map((p) => p.label.toLowerCase()).join(' and ') || 'an earlier payment'
+  const rates = [...new Set(short.map((p) => `${p.feePercent}%`))].join(' / ')
+  return `Credit card fee${rates ? ` (${rates})` : ''} not charged on the ${what}`.slice(0, 200)
 }
 
 /**

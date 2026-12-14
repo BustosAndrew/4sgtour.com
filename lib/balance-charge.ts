@@ -6,6 +6,7 @@ import { Resend } from 'resend'
 import { getFromEmail, getAdminEmail } from '@/lib/site-email'
 import { cardFeeCents, getBookingCardFeePercent } from '@/lib/booking-price'
 import { cardFeePercentForMethod } from '@/lib/stripe-card-fee'
+import { findMissedCardFee, methodLabelFor, type MissedCardFee } from '@/lib/extra-charge'
 
 // Charging the remaining balance of a booking to the payment method saved
 // with its deposit. Shared by the daily charge cron
@@ -15,6 +16,10 @@ import { cardFeePercentForMethod } from '@/lib/stripe-card-fee'
 // while the 08:00 run is billing the same booking gets that run's
 // PaymentIntent back (or an "in progress" error) instead of a second charge.
 // Keep it that way — don't add per-caller parameters to the PaymentIntent.
+// The one exception is the admin's choice to add a card fee missed on an
+// earlier payment (missedFeeCents): it changes the amount, so if the daily
+// run charged or declined the booking the same day, Stripe refuses the
+// admin's request with an idempotency error — it can never charge twice.
 
 /** The API version the balance charges have always been made with. */
 export const BALANCE_CHARGE_API_VERSION = '2026-02-25.clover' as const
@@ -46,7 +51,18 @@ export interface BalanceChargeQuote {
   /** The card fee percentage this payment method pays (0 for debit / bank) */
   feePercent: number
   feeCents: number
+  /**
+   * A credit card fee an earlier payment should have carried but didn't
+   * (findMissedCardFee), added to this charge. Only "Charge now" adds it,
+   * and only when the admin keeps it ticked; the daily run never does.
+   */
+  missedFeeCents: number
+  /** What findMissedCardFee() found, when asked (Charge now); null for the cron */
+  missedFee: MissedCardFee | null
+  /** balanceCents + feeCents + missedFeeCents */
   totalCents: number
+  /** e.g. "Visa ••4242 (credit)" */
+  methodLabel: string
   method: {
     /** Stripe payment method type: 'card', 'us_bank_account', 'link', … */
     type: string
@@ -61,28 +77,43 @@ export interface BalanceChargeQuote {
 /**
  * What charging the balance now would take from the saved payment method:
  * the balance, plus the booking's credit card fee when it is a credit card
- * (at most 2.4% if Canadian, none for debit, prepaid, Québec or bank). Asked
- * of Stripe rather than read from payment_method, because SMS-link and
- * custom-package bookings are recorded as 'sms_link' whatever was used.
+ * (none for debit, prepaid or bank). Asked of Stripe rather than read from
+ * payment_method, because SMS-link and custom-package bookings are recorded
+ * as 'sms_link' whatever was used.
+ *
+ * checkMissedFee (Charge now only) also looks for a card fee an earlier
+ * payment missed; includeMissedFee adds it to the total (Charge now always
+ * does). On a booking paid in full the balance is 0 and the total is the
+ * missed fee alone — charge that with chargeExtra, never chargeRemainingBalance. The booking must
+ * carry stripe_payment_intent_id for that (PAYMENT_COLUMNS does).
  */
 export async function quoteBalanceCharge(
   stripe: Stripe,
   booking: any,
+  options: { checkMissedFee?: boolean; includeMissedFee?: boolean } = {},
 ): Promise<BalanceChargeQuote> {
   const paymentMethod = await stripe.paymentMethods.retrieve(
     booking.stripe_payment_method_id,
   )
-  const balanceCents = Math.round(Number(booking.remaining_balance || 0) * 100)
+  // A balance already charged (a booking paid in full) leaves only a missed fee.
+  const balanceCents = booking.remaining_balance_charged
+    ? 0
+    : Math.round(Number(booking.remaining_balance || 0) * 100)
   const feePercent = cardFeePercentForMethod(
     paymentMethod,
     getBookingCardFeePercent(booking.booking_details),
   )
   const feeCents = cardFeeCents(balanceCents, feePercent)
+  const missedFee = options.checkMissedFee ? await findMissedCardFee(stripe, booking) : null
+  const missedFeeCents = missedFee && options.includeMissedFee ? missedFee.shortfallCents : 0
   return {
     balanceCents,
     feePercent,
     feeCents,
-    totalCents: balanceCents + feeCents,
+    missedFeeCents,
+    missedFee,
+    totalCents: balanceCents + feeCents + missedFeeCents,
+    methodLabel: methodLabelFor(paymentMethod),
     method: {
       type: paymentMethod.type,
       brand: paymentMethod.card?.brand ?? null,
@@ -115,6 +146,9 @@ export async function chargeRemainingBalance(
   day = balanceChargeDay(),
 ): Promise<{ outcome: BalanceChargeOutcome; paymentIntent: Stripe.PaymentIntent }> {
   const { totalCents, feeCents } = quote
+  const missedFeeCents = quote.missedFeeCents || 0
+  // Every card fee in this charge: the balance's own and any caught up.
+  const allFeesCents = feeCents + missedFeeCents
 
   const paymentIntent = await stripe.paymentIntents.create(
     {
@@ -130,7 +164,8 @@ export async function chargeRemainingBalance(
         trip_id: booking.trip_id,
         type: 'remaining_balance',
         original_remaining_balance: String(booking.remaining_balance),
-        processing_fee: String(feeCents / 100),
+        processing_fee: String(allFeesCents / 100),
+        ...(missedFeeCents > 0 ? { missed_card_fee: String(missedFeeCents / 100) } : {}),
       },
     },
     { idempotencyKey: balanceChargeIdempotencyKey(booking.id, day) },
@@ -145,12 +180,17 @@ export async function chargeRemainingBalance(
         remaining_balance_payment_intent_id: paymentIntent.id,
         total_paid: Number(booking.total_paid || 0) + totalCents / 100,
         // Every card fee collected, not only the deposit's.
-        processing_fee: Number(booking.processing_fee || 0) + feeCents / 100,
+        processing_fee: Number(booking.processing_fee || 0) + allFeesCents / 100,
       })
       .eq('id', booking.id)
     if (error) console.error(`[v0] Error updating booking ${booking.id}:`, error)
 
-    await sendRemainingBalanceChargedEmail(booking, totalCents / 100, feeCents / 100)
+    await sendRemainingBalanceChargedEmail(
+      booking,
+      totalCents / 100,
+      allFeesCents / 100,
+      missedFeeCents / 100,
+    )
     return { outcome: 'succeeded', paymentIntent }
   }
 
@@ -180,7 +220,10 @@ export async function chargeRemainingBalance(
 export async function sendRemainingBalanceChargedEmail(
   booking: any,
   amountCharged: number,
+  /** Every fee in the charge, including missedCardFee */
   processingFee: number,
+  /** A card fee an earlier payment missed, caught up in this charge */
+  missedCardFee = 0,
 ) {
   const resend = new Resend(process.env.RESEND_API_KEY)
   const chargeDate = new Date().toLocaleDateString('en-US', {
@@ -202,7 +245,7 @@ Package: ${booking.booking_details?.package_name || 'Package'}
 Travel Dates: ${booking.booking_details?.start_date} to ${booking.booking_details?.end_date}
 
 Payment Details:
-- Remaining Balance: $${(amountCharged - processingFee).toFixed(2)}${processingFee > 0 ? `\n- Processing Fee: $${processingFee.toFixed(2)}` : ''}
+- Remaining Balance: ${(amountCharged - processingFee).toFixed(2)}${processingFee - missedCardFee > 0 ? `\n- Processing Fee: ${(processingFee - missedCardFee).toFixed(2)}` : ''}${missedCardFee > 0 ? `\n- Card Processing Fee Not Charged on an Earlier Payment: ${missedCardFee.toFixed(2)}` : ''}
 - Total Charged: $${amountCharged.toFixed(2)}
 - Payment Method: ${booking.payment_method === 'ach' ? 'Bank Transfer (ACH)' : 'Credit/Debit Card'}
 - Date: ${chargeDate}
@@ -241,7 +284,7 @@ Package: ${booking.booking_details?.package_name || 'Package'}
 Travel Dates: ${booking.booking_details?.start_date} to ${booking.booking_details?.end_date}
 
 Payment:
-- Amount Charged: $${amountCharged.toFixed(2)}
+- Amount Charged: ${amountCharged.toFixed(2)}${missedCardFee > 0 ? `\n- Includes missed card fee from an earlier payment: ${missedCardFee.toFixed(2)}` : ''}
 - Payment Method: ${booking.payment_method === 'ach' ? 'ACH' : 'Card'}
 - Booking ID: ${booking.id}
 

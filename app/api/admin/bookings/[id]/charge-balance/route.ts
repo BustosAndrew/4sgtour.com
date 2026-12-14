@@ -3,10 +3,12 @@ import { requireAdminApi } from '@/lib/require-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { PAYMENT_COLUMNS, paymentStage, toAdminPayment } from '@/lib/admin-payments'
 import {
+  balanceChargeDay,
   chargeRemainingBalance,
   createBalanceChargeStripe,
   quoteBalanceCharge,
 } from '@/lib/balance-charge'
+import { chargeExtra, missedFeeReason } from '@/lib/extra-charge'
 
 /**
  * Admin → Payments → "Charge now": charge the whole remaining balance of a
@@ -15,10 +17,17 @@ import {
  *
  *  GET  → { quote }  what it would charge: the balance plus the booking's
  *         credit card fee if the saved method is a credit card (none for
- *         debit, prepaid or bank). Nothing is charged.
+ *         debit, prepaid or bank), plus any card fee an earlier payment
+ *         should have carried but didn't (findMissedCardFee). Nothing is
+ *         charged.
  *  POST { confirmTotalCents } → charges only if the total still matches the
  *         quote the admin confirmed; otherwise 409 { code: 'quote_changed',
  *         quote } with the new figure.
+ *
+ * A booking paid in full can still owe a missed card fee: then the charge
+ * is that fee alone, made with chargeExtra() (recorded as an extra charge of
+ * kind 'missed_card_fee', one idempotency key per booking per day) so the
+ * balance's own records are left as they are.
  *
  * The charge is the cron's own (lib/balance-charge.ts): same request, same
  * per-booking-per-day idempotency key, so it can't double-charge a booking the
@@ -59,7 +68,7 @@ async function loadChargeable(id: string) {
   if (stage === 'balance_clearing') {
     return refuse('A bank payment for the balance is already clearing.')
   }
-  if (stage !== 'balance_due') {
+  if (stage !== 'balance_due' && stage !== 'paid_in_full') {
     return refuse('Nothing is left to pay on this booking.')
   }
   if (!booking.stripe_customer_id || !booking.stripe_payment_method_id) {
@@ -79,7 +88,13 @@ export async function GET(_request: Request, { params }: Params) {
   if ('error' in loaded) return loaded.error
 
   try {
-    const quote = await quoteBalanceCharge(stripe, loaded.booking)
+    const quote = await quoteBalanceCharge(stripe, loaded.booking, {
+      checkMissedFee: true,
+      includeMissedFee: true,
+    })
+    if (quote.totalCents <= 0) {
+      return NextResponse.json({ error: 'Nothing is left to pay on this booking.' }, { status: 409 })
+    }
     return NextResponse.json({ quote })
   } catch (error: any) {
     console.error(`[admin-payments] Could not quote balance charge for ${id}:`, error)
@@ -107,7 +122,10 @@ export async function POST(request: Request, { params }: Params) {
 
   let quote
   try {
-    quote = await quoteBalanceCharge(stripe, booking)
+    quote = await quoteBalanceCharge(stripe, booking, {
+      checkMissedFee: true,
+      includeMissedFee: true,
+    })
   } catch (error: any) {
     console.error(`[admin-payments] Could not quote balance charge for ${id}:`, error)
     return NextResponse.json(
@@ -133,6 +151,75 @@ export async function POST(request: Request, { params }: Params) {
       .eq('id', id)
       .maybeSingle()
     return data ? toAdminPayment(data) : null
+  }
+
+  // Paid in full: only a missed card fee is left, charged on its own.
+  if (quote.balanceCents === 0) {
+    if (quote.missedFeeCents <= 0 || !quote.missedFee) {
+      return NextResponse.json({ error: 'Nothing is left to pay on this booking.' }, { status: 409 })
+    }
+    try {
+      const { charge } = await chargeExtra(
+        stripe,
+        service,
+        booking,
+        {
+          amountCents: quote.missedFeeCents,
+          feePercent: 0,
+          feeCents: 0,
+          totalCents: quote.missedFeeCents,
+          methodLabel: quote.methodLabel,
+          method: { type: quote.method.type, funding: quote.method.funding },
+        },
+        {
+          reason: missedFeeReason(quote.missedFee),
+          adminId: auth.user.id,
+          requestId: `missed-fee-${balanceChargeDay()}`,
+          kind: 'missed_card_fee',
+        },
+      )
+      if (charge.status === 'failed') {
+        return NextResponse.json(
+          {
+            error: 'Stripe did not complete the charge. Nothing was taken; check the payment in Stripe.',
+            payment: await reload(),
+          },
+          { status: 502 },
+        )
+      }
+      console.log(
+        `[admin-payments] Missed card fee of ${id} charged (${charge.status}, ${charge.paymentIntentId}, ${(charge.totalCents / 100).toFixed(2)}) by ${auth.user.id}`,
+      )
+      return NextResponse.json({ outcome: charge.status, payment: await reload() })
+    } catch (error: any) {
+      if (error?.type === 'StripeCardError' || error?.code === 'authentication_required') {
+        return NextResponse.json(
+          {
+            error:
+              error.code === 'authentication_required'
+                ? 'The card needs the customer to approve this payment (3-D Secure), which can’t be done without them.'
+                : `The charge was declined: ${String(error.message || error.code || 'declined').slice(0, 300)}`,
+            code: 'declined',
+            payment: await reload(),
+          },
+          { status: 402 },
+        )
+      }
+      if (error?.type === 'StripeIdempotencyError') {
+        return NextResponse.json(
+          { error: 'This fee was already charged today, or is being charged right now. Refresh in a minute.', payment: await reload() },
+          { status: 409 },
+        )
+      }
+      console.error(`[admin-payments] Error charging missed card fee for ${id}:`, error)
+      return NextResponse.json(
+        {
+          error: `Stripe returned an error: ${error?.message || 'unknown error'}. Check the customer's payments in Stripe before trying again.`,
+          payment: await reload(),
+        },
+        { status: 502 },
+      )
+    }
   }
 
   try {
@@ -166,7 +253,9 @@ export async function POST(request: Request, { params }: Params) {
       return NextResponse.json(
         {
           error:
-            'This booking was already charged today by the daily run (or is being charged right now). Refresh in a minute to see the result; if the balance is still due, try again tomorrow.',
+            quote.missedFeeCents > 0
+              ? 'The daily run already tried to charge this booking today (or is charging it right now) without the missed card fee, so Stripe refused a second request with a different amount. Nothing more was charged. Refresh in a minute to see the result: if the balance is still due, try again tomorrow; if it was paid, Charge now then collects the missed fee on its own.'
+              : 'This booking was already charged today by the daily run (or is being charged right now). Refresh in a minute to see the result; if the balance is still due, try again tomorrow.',
           payment: await reload(),
         },
         { status: 409 },

@@ -138,9 +138,9 @@ export function toCents(amount: number): number {
 // .card_fee_percent), so editing the trip later doesn't change what an
 // existing customer's balance is charged.
 //
-// Some cards must not carry the trip's fee: debit and prepaid cards (card
-// rules), Québec billing addresses (Québec law) and Canadian credit cards
-// above 2.4% (Canada's cap). Card payments are made in our own card form,
+// Debit and prepaid cards never carry the trip's fee (card rules). The
+// Québec exemption and Canada's 2.4% cap are switched off for now (the
+// user's decision, 2026-12-14): CANADA_QUEBEC_FEE_RULES. Card payments are made in our own card form,
 // which reads the card before charging it and quotes the exact total for
 // that card (lib/card-payment.ts) — a debit card is never charged the fee.
 // The balance auto-charge knows the saved card in advance and does the same.
@@ -153,6 +153,14 @@ export const DEFAULT_CARD_FEE_PERCENT = 4
 export const MAX_CARD_FEE_PERCENT = 10
 /** Canadian-issued credit cards: Canada caps card surcharges at 2.4%. */
 export const CANADIAN_CARD_FEE_CAP_PERCENT = 2.4
+/**
+ * Whether a Québec billing address pays no fee and a Canadian credit card
+ * at most CANADIAN_CARD_FEE_CAP_PERCENT. Off since 2026-12-14 (the user's
+ * decision, "for now"): every credit card pays the booking's fee. Set back
+ * to true to restore both rules everywhere — checkout, SMS links, custom
+ * packages, the balance charge and the admin copy all follow it.
+ */
+export const CANADA_QUEBEC_FEE_RULES = false
 
 /** Settings key for the default, in app_settings. */
 export const CARD_FEE_SETTING_KEY = 'credit_card_fee_percent'
@@ -212,14 +220,15 @@ export function isQuebecAddress(facts: CardFeeFacts): boolean {
 /**
  * The fee percentage that applies to one card, given the booking's. Only a
  * card Stripe reports as 'credit' carries a fee — 'debit', 'prepaid' and
- * 'unknown' carry none — and never with a Québec billing address. A
- * Canadian-issued credit card pays at most 2.4%.
+ * 'unknown' carry none. With CANADA_QUEBEC_FEE_RULES (off for now), never
+ * with a Québec billing address, and at most 2.4% for a Canadian card.
  */
 export function cardFeePercentFor(
   facts: CardFeeFacts | null | undefined,
   bookingPercent: number,
 ): number {
   if (!facts || facts.funding !== 'credit') return 0
+  if (!CANADA_QUEBEC_FEE_RULES) return bookingPercent
   if (isQuebecAddress(facts)) return 0
   if (facts.country?.toUpperCase() === 'CA') {
     return Math.min(bookingPercent, CANADIAN_CARD_FEE_CAP_PERCENT)

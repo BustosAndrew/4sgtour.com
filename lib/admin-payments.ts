@@ -18,10 +18,11 @@
 import { paidTowardTrip, bookingTripTotal } from '@/lib/cancellation-policy'
 import { CHECKOUT_TTL_MS } from '@/lib/checkout-expiry'
 import type { PaymentAttemptInfo } from '@/lib/payment-attempt'
+import { cardFeeCents, getBookingCardFeePercent } from '@/lib/booking-price'
 
 /**
- * An amount charged to a booking's saved payment method on top of the trip
- * price (Admin → Payments → Charge extra amount): an upgrade, a missed fee.
+ * A card fee an earlier payment missed, charged on its own to the saved
+ * payment method (Admin → Payments → Charge now on a booking paid in full).
  * Kept in booking_details.extra_charges so it never changes the trip total,
  * the balance or a cancellation refund. Written by lib/extra-charge.ts.
  */
@@ -45,6 +46,53 @@ export interface ExtraCharge {
    * offered twice. Absent on any other extra charge.
    */
   kind?: 'missed_card_fee'
+}
+
+/** One payment already taken on the booking, checked for its card fee. */
+export interface MissedFeePayment {
+  /** "Deposit", "Full payment" or "Balance" */
+  label: string
+  paymentIntentId: string
+  /** Kept by us after any fee refund, in cents */
+  paidCents: number
+  /** paidCents without the fee: what went toward the trip */
+  baseCents: number
+  methodLabel: string
+  /** The fee that applies to the card used (0 for debit, prepaid, bank…) */
+  feePercent: number
+  feeDueCents: number
+  feeChargedCents: number
+  /** feeDueCents − feeChargedCents, never below 0 */
+  missingCents: number
+}
+
+export interface MissedCardFee {
+  /** The booking's own credit card fee (booking_details.card_fee_percent) */
+  bookingPercent: number
+  payments: MissedFeePayment[]
+  /** Missed card fees already charged (extra charges, or with the balance) */
+  collectedCents: number
+  /** What is still owed: Σ missingCents − collectedCents, never below 0 */
+  shortfallCents: number
+}
+
+/**
+ * Cheap pre-check before asking Stripe (findMissedCardFee): could this paid
+ * booking have kept less card fee than a credit card owes on what was paid?
+ * False when the fees recorded already cover the booking's percentage — a
+ * debit or bank payment is still true, and Stripe then says no fee was due.
+ */
+export function mayHaveMissedCardFee(row: any): boolean {
+  if (!['confirmed', 'completed'].includes(row?.status)) return false
+  if (!String(row.stripe_payment_intent_id || '').startsWith('pi_')) return false
+  const percent = getBookingCardFeePercent(row.booking_details)
+  if (percent <= 0) return false
+  const feesCents = Math.round(Number(row.processing_fee || 0) * 100)
+  const caughtUpCents = readExtraCharges(row.booking_details)
+    .filter((c) => c.kind === 'missed_card_fee' && c.status !== 'failed')
+    .reduce((sum, c) => sum + (Number(c.totalCents) || 0), 0)
+  const paidCents = Math.round(Number(row.total_paid || 0) * 100) - feesCents
+  return feesCents + caughtUpCents < cardFeeCents(Math.max(0, paidCents), percent)
 }
 
 export function readExtraCharges(bookingDetails: unknown): ExtraCharge[] {
@@ -83,6 +131,7 @@ export const PAYMENT_COLUMNS = `
   remaining_balance, remaining_balance_charged, remaining_balance_charged_at,
   remaining_balance_payment_intent_id, auto_charge_date, remainder_due_date,
   stripe_customer_id, stripe_payment_method_id, stripe_checkout_session_id,
+  stripe_payment_intent_id,
   charge_attempts, last_charge_error, payment_reminder_sent_at
 `
 
@@ -137,6 +186,12 @@ export interface AdminPayment {
   attempt: PaymentAttemptInfo | null
   /** Charged on top of the trip price (not counted in the figures above) */
   extraCharges: ExtraCharge[]
+  /**
+   * A card fee an earlier payment should have carried but didn't, still
+   * owed — set by GET /api/admin/payments from Stripe, null otherwise.
+   * Included in what the card shows as remaining; Charge now collects it.
+   */
+  missedCardFee: MissedCardFee | null
   /** The Stripe attempt id (cs_… / pi_… / paylink_…) */
   attemptId: string | null
 }
@@ -233,6 +288,7 @@ export function toAdminPayment(row: any, now = Date.now()): AdminPayment {
     reminderSentAt: row.payment_reminder_sent_at ?? null,
     attempt: null,
     extraCharges: readExtraCharges(row.booking_details),
+    missedCardFee: null,
     attemptId: row.stripe_checkout_session_id ?? null,
   }
 }

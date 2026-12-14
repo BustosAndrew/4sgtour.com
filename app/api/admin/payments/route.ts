@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserType } from '@/lib/supabase/get-user-type'
-import { PAYMENT_COLUMNS, toAdminPayment } from '@/lib/admin-payments'
+import { mayHaveMissedCardFee, PAYMENT_COLUMNS, toAdminPayment } from '@/lib/admin-payments'
+import { findMissedCardFee } from '@/lib/extra-charge'
 import { stripe } from '@/lib/stripe'
 import { describePaymentAttempt } from '@/lib/payment-attempt-server'
 import { runWithConcurrency } from '@/lib/run-with-concurrency'
@@ -18,6 +19,11 @@ import { runWithConcurrency } from '@/lib/run-with-concurrency'
  * Every pending row is looked up in Stripe (read-only, a few at a time) so
  * the list can say why it isn't paid — declined and why, a bank check left
  * unfinished, paid but not recorded — and what to do about it.
+ *
+ * Paid bookings whose recorded card fees look short (mayHaveMissedCardFee)
+ * are checked the same way: findMissedCardFee() reads the card each payment
+ * was made with, and a fee still owed is added to what the card shows as
+ * remaining (Charge now collects it).
  *
  * Cookie-bound client: RLS lets admins read stripe_bookings, so it is a
  * second gate after getUserType().
@@ -54,6 +60,24 @@ export async function GET() {
   await runWithConcurrency(
     pending.map((p) => async () => {
       p.attempt = await describePaymentAttempt(stripe, p.attemptId)
+    }),
+    5,
+  )
+
+  const rows = new Map((data || []).map((row: any) => [row.id, row]))
+  const feeChecks = payments.filter(
+    (p) =>
+      ['balance_due', 'balance_clearing', 'paid_in_full'].includes(p.stage) &&
+      mayHaveMissedCardFee(rows.get(p.id)),
+  )
+  await runWithConcurrency(
+    feeChecks.map((p) => async () => {
+      try {
+        const missed = await findMissedCardFee(stripe, rows.get(p.id))
+        p.missedCardFee = missed.shortfallCents > 0 ? missed : null
+      } catch (error) {
+        console.error(`[admin-payments] Could not check the card fee of ${p.id}:`, error)
+      }
     }),
     5,
   )

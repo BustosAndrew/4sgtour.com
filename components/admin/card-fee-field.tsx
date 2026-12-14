@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
+  CANADA_QUEBEC_FEE_RULES,
   CANADIAN_CARD_FEE_CAP_PERCENT,
   DEFAULT_CARD_FEE_PERCENT,
   MAX_CARD_FEE_PERCENT,
@@ -58,9 +59,11 @@ export function CardFeeField({
         </Label>
         <p className="text-sm text-muted-foreground">
           Added to every credit card payment for this trip: deposit, full payment and
-          balance. Use 0 for no fee. Debit and prepaid cards are never charged it, and
-          Canadian credit cards pay at most {CANADIAN_CARD_FEE_CAP_PERCENT}%. Bank
-          transfers never have a fee. The default for new trips is set in Payments.
+          balance. Use 0 for no fee. Debit and prepaid cards are never charged it
+          {CANADA_QUEBEC_FEE_RULES
+            ? `, and Canadian credit cards pay at most ${CANADIAN_CARD_FEE_CAP_PERCENT}%`
+            : ""}
+          . Bank transfers never have a fee. The default for new trips is set in Payments.
         </p>
       </div>
       <div className="flex items-center gap-2">

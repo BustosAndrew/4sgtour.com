@@ -6,8 +6,7 @@ import { cardFeeCents, cardFeePercentFor } from '@/lib/booking-price'
 /**
  * The card fee percentage for charging a saved payment method, given the
  * booking's (getBookingCardFeePercent): the booking's fee for a credit card,
- * capped at 2.4% for a Canadian one, and 0 for a debit / prepaid card, a
- * Québec billing address, a bank account, or Stripe Link (which doesn't say
+ * and 0 for a debit / prepaid card, a bank account, or Stripe Link (which doesn't say
  * how it is funded). See cardFeePercentFor() in lib/booking-price.ts.
  *
  * Asked of Stripe rather than read from stripe_bookings.payment_method:
@@ -57,8 +56,8 @@ export interface CardFeeSettlement {
  * Card sessions are priced with the booking's credit-card fee before the
  * customer enters a card. Once the payment has gone through, look at the
  * card actually used and refund the part of the fee that doesn't apply: all
- * of it for a debit or prepaid card or a Québec billing address, the part
- * above 2.4% for a Canadian credit card.
+ * of it for a debit or prepaid card (and, with CANADA_QUEBEC_FEE_RULES on, a
+ * Québec billing address or the part above 2.4% for a Canadian card).
  *
  * Idempotent: a webhook delivered again finds the refund already on the
  * charge and doesn't refund twice.
