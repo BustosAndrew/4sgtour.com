@@ -24,6 +24,7 @@ import {
   Info,
   Link2,
   Mail,
+  PlusCircle,
   RefreshCw,
   Search,
   Send,
@@ -162,6 +163,7 @@ export function PaymentsList() {
   const [chargeTarget, setChargeTarget] = useState<AdminPayment | null>(null)
   const [linkTarget, setLinkTarget] = useState<AdminPayment | null>(null)
   const [recordTarget, setRecordTarget] = useState<AdminPayment | null>(null)
+  const [extraTarget, setExtraTarget] = useState<AdminPayment | null>(null)
 
   const load = async () => {
     // (also called after a refused cancel, which may have flagged a row)
@@ -301,10 +303,17 @@ export function PaymentsList() {
               onChargeNow={() => setChargeTarget(payment)}
               onSendLink={() => setLinkTarget(payment)}
               onRecord={() => setRecordTarget(payment)}
+              onChargeExtra={() => setExtraTarget(payment)}
             />
           ))
         )}
       </div>
+
+      <ExtraChargeDialog
+        payment={extraTarget}
+        onClose={() => setExtraTarget(null)}
+        onCharged={() => load()}
+      />
 
       <RecordPaymentDialog
         payment={recordTarget}
@@ -366,6 +375,7 @@ function PaymentCard({
   onChargeNow,
   onSendLink,
   onRecord,
+  onChargeExtra,
 }: {
   payment: AdminPayment
   onCancel: () => void
@@ -373,6 +383,7 @@ function PaymentCard({
   onChargeNow: () => void
   onSendLink: () => void
   onRecord: () => void
+  onChargeExtra: () => void
 }) {
   const badge = STAGE_BADGE[payment.stage]
   const unrecorded = payment.stage === "unrecorded_payment"
@@ -384,6 +395,9 @@ function PaymentCard({
     pending && payment.inquiryId
       ? `${(payment.siteUrl || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "")}/package/${payment.inquiryId}`
       : null
+  const canChargeExtra =
+    payment.hasSavedPaymentMethod &&
+    ["balance_due", "balance_clearing", "paid_in_full"].includes(payment.stage)
   const chargeError = payment.stage === "balance_due" ? describeChargeError(payment.lastChargeError) : null
   const schedule = scheduleText(payment)
   const paidPercent =
@@ -457,6 +471,29 @@ function PaymentCard({
             <div className="flex items-start gap-2 text-sm">
               <CalendarClock className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
               <span>{schedule}</span>
+            </div>
+          )}
+
+          {payment.extraCharges.length > 0 && (
+            <div className="space-y-0.5 text-sm">
+              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Extra charges (not in the trip figures)
+              </div>
+              {payment.extraCharges.map((extra) => (
+                <div key={extra.paymentIntentId} className="flex flex-wrap gap-x-2">
+                  <span className="font-medium tabular-nums">{cents(extra.totalCents)}</span>
+                  <span>{extra.reason}</span>
+                  <span className="text-muted-foreground">
+                    · {formatDate(extra.chargedAt)} · {extra.methodLabel}
+                    {extra.feeCents > 0 ? ` · incl. ${cents(extra.feeCents)} card fee` : ""}
+                  </span>
+                  {extra.status !== "succeeded" && (
+                    <span className={extra.status === "failed" ? "text-red-600" : "text-amber-700"}>
+                      {extra.status === "failed" ? "· bank debit failed" : "· clearing"}
+                    </span>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
@@ -536,6 +573,12 @@ function PaymentCard({
               >
                 <CreditCard className="mr-2 h-4 w-4" />
                 {payment.lastChargeError ? "Retry charge" : "Charge now"}
+              </Button>
+            )}
+            {canChargeExtra && (
+              <Button variant="outline" size="sm" onClick={onChargeExtra}>
+                <PlusCircle className="mr-2 h-4 w-4" />
+                Charge extra amount
               </Button>
             )}
             {paidInStripe && !payment.inquiryId && (
@@ -792,6 +835,367 @@ function PaymentLinkDialog({
                 <Link2 className="mr-2 h-4 w-4" />
                 {working ? "Creating..." : sendText ? "Create and text link" : "Create link"}
               </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface ExtraChargeQuoteView {
+  amountCents: number
+  feePercent: number
+  feeCents: number
+  totalCents: number
+  methodLabel: string
+  method: { type: string; funding: string | null }
+}
+
+interface MissedCardFeeView {
+  bookingPercent: number
+  payments: {
+    label: string
+    paymentIntentId: string
+    paidCents: number
+    baseCents: number
+    methodLabel: string
+    feePercent: number
+    feeDueCents: number
+    feeChargedCents: number
+    missingCents: number
+  }[]
+  collectedCents: number
+  shortfallCents: number
+}
+
+function newRequestId() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`
+}
+
+/**
+ * The card fee check: each payment taken, what its card owed and what was
+ * charged. Only says more than one line when a fee is actually missing.
+ */
+function MissedFeeBox({ missed, error }: { missed: MissedCardFeeView | null; error: string | null }) {
+  if (error) return <p className="text-xs text-muted-foreground">Card fee check: {error}</p>
+  if (!missed) return <p className="text-xs text-muted-foreground">Checking the payments for a missed card fee…</p>
+  if (missed.payments.length === 0) return null
+  if (missed.shortfallCents <= 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        Card fee check: {missed.collectedCents > 0
+          ? `the missed fee was already charged (${cents(missed.collectedCents)}).`
+          : "every payment was charged the fee its card owed (none for debit, prepaid or bank)."}
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-foreground">
+      <p className="font-medium text-amber-900">Card fee not charged</p>
+      <ul className="space-y-1 text-xs">
+        {missed.payments.map((p) => (
+          <li key={p.paymentIntentId}>
+            <span className="font-medium">{p.label}</span> {cents(p.baseCents)} by {p.methodLabel}:{" "}
+            {p.feePercent > 0
+              ? `${p.feePercent}% fee due ${cents(p.feeDueCents)}, charged ${cents(p.feeChargedCents)}`
+              : "no fee due on this card"}
+            {p.missingCents > 0 && (
+              <span className="font-medium text-amber-900"> — {cents(p.missingCents)} missing</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {missed.collectedCents > 0 && (
+        <p className="text-xs">Already charged for this: {cents(missed.collectedCents)}</p>
+      )}
+      <p className="flex justify-between border-t border-amber-200 pt-1 font-semibold">
+        <span>Extra amount to charge</span>
+        <span className="tabular-nums">{cents(missed.shortfallCents)}</span>
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Tell the customer before charging, especially if they booked before the card fee was shown at checkout.
+      </p>
+    </div>
+  )
+}
+
+/**
+ * Charge an amount the admin enters to the booking's saved payment method,
+ * on top of the trip price (GET quotes, POST charges only if the total still
+ * matches). One dialog opening = one Stripe idempotency key, renewed after
+ * an error so a corrected retry isn't refused as a duplicate.
+ */
+function ExtraChargeDialog({
+  payment,
+  onClose,
+  onCharged,
+}: {
+  payment: AdminPayment | null
+  onClose: () => void
+  onCharged: () => void
+}) {
+  const [amount, setAmount] = useState("")
+  const [reason, setReason] = useState("")
+  const [applyFee, setApplyFee] = useState(true)
+  const [quote, setQuote] = useState<ExtraChargeQuoteView | null>(null)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<null | "succeeded" | "processing">(null)
+  const [requestId, setRequestId] = useState(newRequestId)
+  // The credit card fee a payment should have carried but didn't, worked
+  // out by the server from the card each payment was made with.
+  const [missed, setMissed] = useState<MissedCardFeeView | null>(null)
+  const [missedError, setMissedError] = useState<string | null>(null)
+  const [kind, setKind] = useState<"missed_card_fee" | "other">("other")
+
+  useEffect(() => {
+    setMissed(null)
+    setMissedError(null)
+    setKind("other")
+    if (!payment) return
+    let cancelled = false
+    fetch(`/api/admin/bookings/${payment.id}/extra-charge?missedFee=1`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (cancelled) return
+        if (!response.ok) setMissedError(data.error || "Could not check the card fee.")
+        else setMissed(data.missedFee)
+      })
+      .catch(() => !cancelled && setMissedError("Could not check the card fee."))
+    return () => {
+      cancelled = true
+    }
+  }, [payment?.id])
+
+  useEffect(() => {
+    setAmount("")
+    setReason("")
+    setApplyFee(true)
+    setQuote(null)
+    setWorking(false)
+    setError(null)
+    setDone(null)
+    setRequestId(newRequestId())
+  }, [payment?.id])
+
+  // Any edit invalidates the quote.
+  useEffect(() => {
+    setQuote(null)
+  }, [amount, applyFee])
+
+  const amountNumber = Number(amount)
+  const amountValid = Number.isFinite(amountNumber) && amountNumber >= 0.5
+  const reasonValid = reason.trim().length >= 3
+
+  const getQuote = async (override?: { dollars: number; fee: boolean }) => {
+    const dollars = override?.dollars ?? amountNumber
+    const fee = override?.fee ?? applyFee
+    if (!payment || !(Number.isFinite(dollars) && dollars >= 0.5)) return
+    setWorking(true)
+    setError(null)
+    try {
+      const response = await fetch(
+        `/api/admin/bookings/${payment.id}/extra-charge?amount=${encodeURIComponent(dollars.toFixed(2))}&fee=${fee ? 1 : 0}`,
+        { cache: "no-store" },
+      )
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "Could not work out the total.")
+      setQuote(data.quote)
+    } catch (e: any) {
+      setError(e?.message || "Could not work out the total.")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  // Fill the form with the missing fee and show its total for confirmation.
+  const useMissedFee = () => {
+    if (!missed || missed.shortfallCents <= 0) return
+    const short = missed.payments.filter((p) => p.missingCents > 0)
+    const what = short.map((p) => p.label.toLowerCase()).join(" and ")
+    const rates = [...new Set(short.map((p) => `${p.feePercent}%`))].join(" / ")
+    const dollars = missed.shortfallCents / 100
+    setKind("missed_card_fee")
+    setApplyFee(false)
+    setAmount(dollars.toFixed(2))
+    setReason(`Credit card fee (${rates}) not charged on the ${what}`.slice(0, 200))
+    void getQuote({ dollars, fee: false })
+  }
+
+  const charge = async () => {
+    if (!payment || !quote) return
+    setWorking(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/admin/bookings/${payment.id}/extra-charge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          amountCents: quote.amountCents,
+          applyFee: kind === "other" && applyFee,
+          kind,
+          reason: reason.trim(),
+          requestId,
+          confirmTotalCents: quote.totalCents,
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (data.code === "quote_changed" && data.quote) setQuote(data.quote)
+      if (!response.ok) {
+        // A new key, so a corrected retry is a new charge attempt.
+        setRequestId(newRequestId())
+        throw new Error(data.error || "Could not make the charge.")
+      }
+      setDone(data.charge?.status === "processing" ? "processing" : "succeeded")
+      onCharged()
+    } catch (e: any) {
+      setError(e?.message || "Could not make the charge.")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <Dialog open={!!payment} onOpenChange={(open) => !open && !working && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{done ? "Charged" : "Charge an extra amount"}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-3 text-sm">
+              <p>
+                <span className="font-medium text-foreground">{payment?.customerName}</span> —{" "}
+                <span className="font-medium text-foreground">{payment?.tripTitle}</span>
+              </p>
+
+              {done ? (
+                <p>
+                  {done === "processing"
+                    ? `${quote ? cents(quote.totalCents) : ""} was submitted to the customer's bank account. Bank debits take a few days to clear; it shows as clearing on the booking until then.`
+                    : `${quote ? cents(quote.totalCents) : ""} was charged to ${quote?.methodLabel}. The customer has been emailed a receipt, and you a copy.`}
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Charges the payment method saved on this booking now, on top of the trip price. The trip
+                    total, balance and refunds are not changed by it; refund it in Stripe if needed.
+                  </p>
+                  <MissedFeeBox missed={missed} error={missedError} />
+                  {missed && missed.shortfallCents > 0 && kind !== "missed_card_fee" && (
+                    <Button variant="outline" size="sm" onClick={useMissedFee} disabled={working}>
+                      Charge the missing fee ({cents(missed.shortfallCents)})
+                    </Button>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
+                    <div className="space-y-1">
+                      <Label htmlFor="extra-amount" className="text-foreground">
+                        Amount (USD)
+                      </Label>
+                      <Input
+                        id="extra-amount"
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={amount}
+                        disabled={working}
+                        onChange={(e) => {
+                          setKind("other")
+                          setAmount(e.target.value.replace(/[^0-9.]/g, ""))
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="extra-reason" className="text-foreground">
+                        What it&apos;s for (on the customer&apos;s receipt)
+                      </Label>
+                      <Input
+                        id="extra-reason"
+                        placeholder="e.g. Card fee on deposit, room upgrade"
+                        maxLength={200}
+                        value={reason}
+                        disabled={working}
+                        onChange={(e) => setReason(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {kind === "other" && (
+                  <label className="flex items-start gap-2 text-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={applyFee}
+                      disabled={working}
+                      onChange={(e) => setApplyFee(e.target.checked)}
+                    />
+                    <span>
+                      Add the credit card fee
+                      <span className="block text-xs text-muted-foreground">
+                        Only if the saved method is a credit card — none for debit, prepaid or bank. Untick when
+                        the amount is itself a fee.
+                      </span>
+                    </span>
+                  </label>
+                  )}
+
+                  {quote && (
+                    <dl className="space-y-1 rounded border bg-muted/40 p-3 text-foreground">
+                      <div className="flex justify-between">
+                        <dt>Charged to</dt>
+                        <dd className="font-medium">{quote.methodLabel}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt>{kind === "missed_card_fee" ? "Missing card fee" : "Amount"}</dt>
+                        <dd className="tabular-nums">{cents(quote.amountCents)}</dd>
+                      </div>
+                      {kind === "other" && (
+                      <div className="flex justify-between">
+                        <dt>
+                          Card fee
+                          {quote.feeCents > 0 ? ` (${quote.feePercent}%)` : ""}
+                        </dt>
+                        <dd className="tabular-nums">
+                          {quote.feeCents > 0
+                            ? cents(quote.feeCents)
+                            : applyFee
+                              ? "None (not a credit card)"
+                              : "Not added"}
+                        </dd>
+                      </div>
+                      )}
+                      <div className="flex justify-between border-t pt-1 font-semibold">
+                        <dt>Total to charge now</dt>
+                        <dd className="tabular-nums">{cents(quote.totalCents)}</dd>
+                      </div>
+                    </dl>
+                  )}
+                </>
+              )}
+              {error && <p className="text-red-600">{error}</p>}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2 sm:gap-0">
+          {done ? (
+            <Button onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={working}>
+                Back
+              </Button>
+              {quote ? (
+                <Button
+                  onClick={charge}
+                  disabled={working || !reasonValid}
+                  className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+                >
+                  {working ? "Charging..." : `Charge ${cents(quote.totalCents)} now`}
+                </Button>
+              ) : (
+                <Button onClick={() => getQuote()} disabled={working || !amountValid || !reasonValid}>
+                  {working ? "Checking..." : "Check total"}
+                </Button>
+              )}
             </>
           )}
         </DialogFooter>

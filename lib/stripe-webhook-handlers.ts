@@ -14,6 +14,7 @@ import { getFromEmail, getAdminEmail } from '@/lib/site-email'
 import { phoneForSms } from '@/lib/phone'
 import { cardFeeCents, formatFeePercent, toCardFeePercent } from '@/lib/booking-price'
 import { settleCardFee, withSettledFee } from '@/lib/stripe-card-fee'
+import { settleExtraCharge } from '@/lib/extra-charge'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2026-02-25.clover',
@@ -613,6 +614,12 @@ Payment Intent: ${paymentIntentId || 'n/a'}`,
  * this fills it in.
  */
 export async function handleBalanceChargeSucceeded(paymentIntent: Stripe.PaymentIntent) {
+  // An admin's "Charge extra amount" (lib/extra-charge.ts): a bank debit
+  // settling. Card ones are already recorded; this does nothing for them.
+  if (paymentIntent.metadata?.type === 'extra_charge') {
+    await settleExtraCharge(supabase, paymentIntent, 'succeeded')
+    return
+  }
   if (paymentIntent.metadata?.type !== 'remaining_balance') return
 
   const { data: booking } = await supabase
@@ -663,6 +670,10 @@ Booking ID: ${booking.id}`,
  * retries, and tell the admin and the customer.
  */
 export async function handleBalanceChargeFailed(paymentIntent: Stripe.PaymentIntent) {
+  if (paymentIntent.metadata?.type === 'extra_charge') {
+    await settleExtraCharge(supabase, paymentIntent, 'failed')
+    return
+  }
   if (paymentIntent.metadata?.type !== 'remaining_balance') return
 
   const { data: booking } = await supabase

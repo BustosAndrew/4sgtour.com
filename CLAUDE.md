@@ -434,6 +434,24 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   copy. Custom packages get *Copy package page link* instead — `/package/[id]` is always payable.
   Found on 2026-12-14: the webhook had received nothing since 2026-11-23, so check the endpoint
   is subscribed to the `payment_intent.*` events — card-form payments are recorded only from them.
+- **Charge extra amount** (Admin → Payments, 2026-12-14; `/api/admin/bookings/[id]/extra-charge`,
+  [lib/extra-charge.ts](lib/extra-charge.ts)) charges an amount the admin enters to a paid
+  booking's saved payment method, off-session, with the credit card fee optionally added (same
+  rule as everywhere). GET quotes; POST charges only if `confirmTotalCents` still matches, with a
+  per-dialog idempotency key. Recorded **only** in `booking_details.extra_charges` — never in
+  `total_paid` / `processing_fee` / `remaining_balance`, so the balance charge and cancellation
+  refunds ignore it; refund one in Stripe. Customer and admin are emailed a receipt; a bank debit
+  is settled by the webhook (`metadata.type = 'extra_charge'` is routed to
+  `settleExtraCharge()` before the balance handlers).
+  **Missed card fee**: on opening, the dialog asks `findMissedCardFee()`, which reads each
+  payment already taken from Stripe (deposit / full payment, and the balance once charged), works
+  out the fee the card actually used owed (`cardFeePercentForMethod` × the booking's percentage,
+  so none for debit, prepaid or bank) and compares it with the fee kept (PaymentIntent metadata,
+  else the Checkout session's, less any `settleCardFee` refund). A shortfall is shown per payment
+  with the total; *Charge the missing fee* fills it in and shows the total to confirm. Those
+  charges carry `kind: 'missed_card_fee'`, count against the shortfall, are re-checked by the
+  server (never more than is owed, never a fee on the fee). Found for bookings paid by SMS link
+  before the fee existed (2026-11-19) — tell the customer before charging those.
 - Stripe's hosted pages, and the card form on `/pay/[id]` and `/package/[id]`, send customers to
   `/checkout/custom/success` — public, because most are guests and `/bookings` requires signing
   in.
@@ -659,7 +677,7 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
 bookings/[id]/schedule, bookings/[id]/charge-balance, bookings/[id]/payment-link,
-bookings/[id]/record-payment, settings/card-fee,
+bookings/[id]/record-payment, bookings/[id]/extra-charge, settings/card-fee,
 home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`

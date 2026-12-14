@@ -19,6 +19,39 @@ import { paidTowardTrip, bookingTripTotal } from '@/lib/cancellation-policy'
 import { CHECKOUT_TTL_MS } from '@/lib/checkout-expiry'
 import type { PaymentAttemptInfo } from '@/lib/payment-attempt'
 
+/**
+ * An amount charged to a booking's saved payment method on top of the trip
+ * price (Admin → Payments → Charge extra amount): an upgrade, a missed fee.
+ * Kept in booking_details.extra_charges so it never changes the trip total,
+ * the balance or a cancellation refund. Written by lib/extra-charge.ts.
+ */
+export interface ExtraCharge {
+  paymentIntentId: string
+  /** What was asked for, before any card fee, in cents */
+  amountCents: number
+  feeCents: number
+  totalCents: number
+  /** Shown to the customer on their receipt */
+  reason: string
+  /** 'processing' = a bank debit still clearing; the webhook settles it */
+  status: 'succeeded' | 'processing' | 'failed'
+  chargedAt: string
+  chargedBy: string | null
+  /** e.g. "Visa ••4242" or "Chase ••6789" */
+  methodLabel: string
+  /**
+   * 'missed_card_fee': the credit card fee a payment should have carried
+   * (findMissedCardFee). Counted against that shortfall so it is never
+   * offered twice. Absent on any other extra charge.
+   */
+  kind?: 'missed_card_fee'
+}
+
+export function readExtraCharges(bookingDetails: unknown): ExtraCharge[] {
+  const list = (bookingDetails as any)?.extra_charges
+  return Array.isArray(list) ? (list as ExtraCharge[]) : []
+}
+
 /** How long a pending checkout / texted link can still be paid. */
 export const PENDING_PAYABLE_MS = CHECKOUT_TTL_MS
 
@@ -102,6 +135,8 @@ export interface AdminPayment {
    * isn't paid (filled in by GET /api/admin/payments; null if not looked up)
    */
   attempt: PaymentAttemptInfo | null
+  /** Charged on top of the trip price (not counted in the figures above) */
+  extraCharges: ExtraCharge[]
   /** The Stripe attempt id (cs_… / pi_… / paylink_…) */
   attemptId: string | null
 }
@@ -197,6 +232,7 @@ export function toAdminPayment(row: any, now = Date.now()): AdminPayment {
     lastChargeError: row.last_charge_error ?? null,
     reminderSentAt: row.payment_reminder_sent_at ?? null,
     attempt: null,
+    extraCharges: readExtraCharges(row.booking_details),
     attemptId: row.stripe_checkout_session_id ?? null,
   }
 }
