@@ -202,12 +202,6 @@ export default async function PrivatePackagePage({
           successUrl={`/checkout/custom/success?package=${id}`}
           amountCents={amountCents}
           feePercent={feePercent}
-          // Must match lib/custom-package-checkout.ts
-          saveForLater={
-            type === 'deposit' &&
-            state.balanceFlow === 'auto_charge' &&
-            remainingAfterDeposit > 0
-          }
           billingName={inquiry.customer_name || undefined}
           billingEmail={inquiry.customer_email || undefined}
         />

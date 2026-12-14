@@ -14,9 +14,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { AlertTriangle, CalendarClock, CheckCircle, CreditCard, Mail, RefreshCw, Search, XCircle } from "lucide-react"
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Info,
+  Link2,
+  Mail,
+  RefreshCw,
+  Search,
+  Send,
+  XCircle,
+} from "lucide-react"
 import { parseCalendarDate } from "@/lib/calendar-date"
 import { todayUtc, type AdminPayment, type PaymentStage } from "@/lib/admin-payments"
+import { describeChargeError, type PaymentAttemptInfo } from "@/lib/payment-attempt"
 import type { BalanceChargeQuote } from "@/lib/balance-charge"
 import { CardFeeSettings } from "@/components/admin/card-fee-settings"
 
@@ -55,7 +70,7 @@ const STAGE_BADGE: Record<PaymentStage, { label: string; className: string }> = 
     className: "bg-yellow-500/10 text-yellow-700 border-yellow-500/20",
   },
   stale: {
-    label: "Lapsed — closed at the next daily cleanup",
+    label: "Not paid — lapsed",
     className: "bg-gray-500/10 text-gray-700 border-gray-500/20",
   },
   clearing: {
@@ -105,6 +120,15 @@ function methodLabel(payment: AdminPayment) {
   }
 }
 
+/**
+ * A pending attempt for the whole trip price, not a deposit. The row keeps the
+ * trip's deposit percentage even when the customer chose to pay in full, so
+ * go by the amount.
+ */
+function isFullPaymentAttempt(payment: AdminPayment) {
+  return !payment.depositPercentage || payment.depositPercentage >= 100 || payment.paymentAmount >= payment.tripTotal - 0.005
+}
+
 /** How the remaining balance will be collected, in a sentence. */
 function scheduleText(payment: AdminPayment) {
   if (payment.stage !== "balance_due") return null
@@ -133,6 +157,8 @@ export function PaymentsList() {
   const [cancelTarget, setCancelTarget] = useState<AdminPayment | null>(null)
   const [scheduleTarget, setScheduleTarget] = useState<AdminPayment | null>(null)
   const [chargeTarget, setChargeTarget] = useState<AdminPayment | null>(null)
+  const [linkTarget, setLinkTarget] = useState<AdminPayment | null>(null)
+  const [recordTarget, setRecordTarget] = useState<AdminPayment | null>(null)
 
   const load = async () => {
     // (also called after a refused cancel, which may have flagged a row)
@@ -270,10 +296,24 @@ export function PaymentsList() {
               onCancel={() => setCancelTarget(payment)}
               onSchedule={() => setScheduleTarget(payment)}
               onChargeNow={() => setChargeTarget(payment)}
+              onSendLink={() => setLinkTarget(payment)}
+              onRecord={() => setRecordTarget(payment)}
             />
           ))
         )}
       </div>
+
+      <RecordPaymentDialog
+        payment={recordTarget}
+        onClose={() => setRecordTarget(null)}
+        onRecorded={() => load()}
+      />
+
+      <PaymentLinkDialog
+        payment={linkTarget}
+        onClose={() => setLinkTarget(null)}
+        onSent={() => load()}
+      />
 
       <CancelPendingDialog
         payment={cancelTarget}
@@ -321,15 +361,27 @@ function PaymentCard({
   onCancel,
   onSchedule,
   onChargeNow,
+  onSendLink,
+  onRecord,
 }: {
   payment: AdminPayment
   onCancel: () => void
   onSchedule: () => void
   onChargeNow: () => void
+  onSendLink: () => void
+  onRecord: () => void
 }) {
   const badge = STAGE_BADGE[payment.stage]
   const unrecorded = payment.stage === "unrecorded_payment"
   const pending = payment.stage === "awaiting_payment" || payment.stage === "stale"
+  const paidInStripe = unrecorded || payment.attempt?.state === "paid"
+  // A new link can replace any unpaid attempt — not one Stripe says was paid.
+  const canSendLink = pending && !paidInStripe && !payment.inquiryId && !!payment.tripId
+  const packageUrl =
+    pending && payment.inquiryId
+      ? `${(payment.siteUrl || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "")}/package/${payment.inquiryId}`
+      : null
+  const chargeError = payment.stage === "balance_due" ? describeChargeError(payment.lastChargeError) : null
   const schedule = scheduleText(payment)
   const paidPercent =
     payment.tripTotal > 0 ? Math.min(100, Math.round((payment.paidTowardTrip / payment.tripTotal) * 100)) : 0
@@ -377,14 +429,16 @@ function PaymentCard({
           {pending && (
             <div className="text-sm">
               Would charge <span className="font-semibold">{money(payment.amountDueNow)}</span> now
-              {payment.depositPercentage && payment.depositPercentage < 100
-                ? ` (${payment.depositPercentage}% deposit)`
-                : " (full payment)"}{" "}
+              {isFullPaymentAttempt(payment) ? " (full payment)" : ` (${payment.depositPercentage}% deposit)`}{" "}
               — nothing has been paid yet.
             </div>
           )}
 
-          {unrecorded && (
+          {payment.attempt && (pending || unrecorded) && (
+            <AttemptReason attempt={payment.attempt} lapsed={payment.stage === "stale"} />
+          )}
+
+          {unrecorded && !payment.attempt && (
             <div className="flex items-start gap-2 rounded border border-red-500/20 bg-red-500/5 p-2 text-sm text-red-700">
               <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
               <span>
@@ -406,9 +460,28 @@ function PaymentCard({
           {payment.lastChargeError && payment.stage === "balance_due" && (
             <div className="flex items-start gap-2 rounded border border-red-500/20 bg-red-500/5 p-2 text-sm text-red-700">
               <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+              <div className="space-y-1">
+                <span className="block font-medium">
+                  Last charge declined{payment.chargeAttempts > 0 ? ` (attempt ${payment.chargeAttempts} of 3)` : ""}
+                  {chargeError ? ` — ${chargeError.reason}` : ""}.
+                </span>
+                {chargeError && <span className="block">{chargeError.advice}</span>}
+                <span className="block text-xs text-red-700/80">
+                  Stripe said: &ldquo;{payment.lastChargeError}&rdquo;
+                  {payment.hasSavedPaymentMethod
+                    ? " · Retry charge tries the saved payment method again now."
+                    : ""}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {payment.stage === "balance_due" && !payment.hasSavedPaymentMethod && (
+            <div className="flex items-start gap-2 text-xs text-muted-foreground">
+              <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
               <span>
-                Last charge failed{payment.chargeAttempts > 0 ? ` (attempt ${payment.chargeAttempts} of 3)` : ""}:{" "}
-                {payment.lastChargeError}
+                Can&apos;t be charged from here: no card or bank account was saved when the customer paid the
+                deposit, so they pay the balance themselves.
               </span>
             </div>
           )}
@@ -459,10 +532,27 @@ function PaymentCard({
                 className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
               >
                 <CreditCard className="mr-2 h-4 w-4" />
-                Charge now
+                {payment.lastChargeError ? "Retry charge" : "Charge now"}
               </Button>
             )}
-            {pending && (
+            {paidInStripe && !payment.inquiryId && (
+              <Button size="sm" onClick={onRecord} className="bg-green-700 text-white hover:bg-green-700/90">
+                <CheckCircle className="mr-2 h-4 w-4" />
+                Record payment
+              </Button>
+            )}
+            {canSendLink && (
+              <Button
+                size="sm"
+                onClick={onSendLink}
+                className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+              >
+                <Send className="mr-2 h-4 w-4" />
+                Retry — send new payment link
+              </Button>
+            )}
+            {packageUrl && <CopyButton text={packageUrl} label="Copy package page link" />}
+            {pending && !paidInStripe && (
               <Button
                 variant="outline"
                 size="sm"
@@ -477,6 +567,324 @@ function PaymentCard({
         </div>
       </div>
     </Card>
+  )
+}
+
+const ATTEMPT_TONE: Record<PaymentAttemptInfo["state"], string> = {
+  paid: "border-red-500/30 bg-red-500/5 text-red-800",
+  declined: "border-orange-500/30 bg-orange-500/5 text-orange-900",
+  blocked: "border-orange-500/30 bg-orange-500/5 text-orange-900",
+  authentication_pending: "border-amber-500/30 bg-amber-500/5 text-amber-900",
+  authentication_failed: "border-orange-500/30 bg-orange-500/5 text-orange-900",
+  checkout_open: "border-yellow-500/30 bg-yellow-500/5 text-yellow-900",
+  checkout_expired: "border-gray-300 bg-gray-50 text-gray-800",
+  link_not_used: "border-gray-300 bg-gray-50 text-gray-800",
+  cancelled: "border-gray-300 bg-gray-50 text-gray-800",
+  unknown: "border-gray-300 bg-gray-50 text-gray-800",
+}
+
+/** "Why isn't this paid?" — what Stripe says happened, and what to do. */
+function AttemptReason({ attempt, lapsed }: { attempt: PaymentAttemptInfo; lapsed: boolean }) {
+  const when = attempt.at
+    ? new Date(attempt.at).toLocaleString("en-US", {
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : null
+  return (
+    <div className={`space-y-1 rounded border p-3 text-sm ${ATTEMPT_TONE[attempt.state]}`}>
+      <div className="flex items-start gap-2 font-semibold">
+        <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+        <span>
+          {attempt.title}
+          {when && <span className="font-normal opacity-80"> · {when}</span>}
+        </span>
+      </div>
+      <p className="pl-6">{attempt.detail}</p>
+      <p className="pl-6">
+        <span className="font-medium">What to do: </span>
+        {attempt.advice}
+      </p>
+      {lapsed && attempt.state !== "paid" && (
+        <p className="pl-6 text-xs opacity-80">
+          This attempt is more than a day old. Unless you send a new link, the daily cleanup (07:00 UTC) closes it.
+        </p>
+      )}
+      {(attempt.code || attempt.stripeUrl) && (
+        <p className="flex flex-wrap items-center gap-x-3 pl-6 text-xs opacity-80">
+          {attempt.code && <span>Stripe code: {attempt.code}</span>}
+          {attempt.stripeUrl && (
+            <a
+              href={attempt.stripeUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 underline underline-offset-2"
+            >
+              Open in Stripe <ExternalLink className="h-3 w-3" />
+            </a>
+          )}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 2000)
+        } catch {
+          window.prompt("Copy this link:", text)
+        }
+      }}
+    >
+      {copied ? <CheckCircle className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+      {copied ? "Copied" : label}
+    </Button>
+  )
+}
+
+/**
+ * Retry a payment that never went through: a new payment link for the same
+ * booking and amount (POST /api/admin/bookings/[id]/payment-link), texted to
+ * the customer and/or copied. The old attempt is closed.
+ */
+function PaymentLinkDialog({
+  payment,
+  onClose,
+  onSent,
+}: {
+  payment: AdminPayment | null
+  onClose: () => void
+  /** A new link exists: reload, the old row has been replaced */
+  onSent: () => void
+}) {
+  const [sendText, setSendText] = useState(true)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<{ url: string; texted: boolean } | null>(null)
+
+  useEffect(() => {
+    setSendText(!!payment?.customerPhone)
+    setWorking(false)
+    setError(null)
+    setResult(null)
+  }, [payment?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const create = async () => {
+    if (!payment) return
+    setWorking(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/admin/bookings/${payment.id}/payment-link`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sendText }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "Could not create the payment link.")
+      setResult({ url: data.url, texted: !!data.texted })
+      onSent()
+    } catch (e: any) {
+      setError(e?.message || "Could not create the payment link.")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const reason = payment?.attempt
+  const fullPayment = !!payment && isFullPaymentAttempt(payment)
+
+  return (
+    <Dialog open={!!payment} onOpenChange={(open) => !open && !working && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{result ? "New payment link ready" : "Retry payment"}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-3 text-sm">
+              <p>
+                <span className="font-medium text-foreground">{payment?.customerName}</span> —{" "}
+                <span className="font-medium text-foreground">{payment?.tripTitle}</span>,{" "}
+                {payment ? money(payment.paymentAmount) : ""}
+                {payment && !fullPayment ? ` (${payment.depositPercentage}% deposit)` : " (full payment)"}, plus the
+                card fee if they pay by credit card
+              </p>
+
+              {result ? (
+                <>
+                  <p>
+                    {result.texted
+                      ? `Texted to ${payment?.customerPhone}. You can also send this link yourself:`
+                      : "Send this link to the customer (email, WhatsApp, KakaoTalk…):"}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Input readOnly value={result.url} onFocus={(e) => e.currentTarget.select()} />
+                    <CopyButton text={result.url} label="Copy" />
+                  </div>
+                  <p>
+                    It works for 24 hours. The customer chooses bank transfer or card on it; the booking is
+                    confirmed as soon as they pay. The earlier attempt has been closed so it can&apos;t also be paid.
+                  </p>
+                </>
+              ) : (
+                <>
+                  {reason && (
+                    <p>
+                      <span className="font-medium text-foreground">Why it wasn&apos;t paid: </span>
+                      {reason.detail}
+                    </p>
+                  )}
+                  <p>
+                    The card can&apos;t be charged again from here: cards are only saved when a deposit&apos;s
+                    balance will be charged automatically, and a declined card is never saved. Instead, this
+                    sends the customer a <span className="font-medium text-foreground">new payment link</span> for
+                    the same booking and amount, so they can pay again with another card, after calling their
+                    bank, or by bank transfer.
+                  </p>
+                  <label className="flex items-start gap-2 text-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={sendText}
+                      disabled={!payment?.customerPhone || working}
+                      onChange={(e) => setSendText(e.target.checked)}
+                    />
+                    <span>
+                      {payment?.customerPhone
+                        ? `Text the link to ${payment.customerPhone}`
+                        : "No phone number on file — copy the link and send it yourself"}
+                      <span className="block text-xs text-muted-foreground">
+                        Untick to only get the link to send yourself.
+                      </span>
+                    </span>
+                  </label>
+                </>
+              )}
+              {error && <p className="text-red-600">{error}</p>}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2 sm:gap-0">
+          {result ? (
+            <Button onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={working}>
+                Back
+              </Button>
+              <Button
+                onClick={create}
+                disabled={working}
+                className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+              >
+                <Link2 className="mr-2 h-4 w-4" />
+                {working ? "Creating..." : sendText ? "Create and text link" : "Create link"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * Records a payment Stripe took but the webhook never delivered
+ * (POST /api/admin/bookings/[id]/record-payment) — the same handling, and
+ * the same confirmation emails, the webhook would have done.
+ */
+function RecordPaymentDialog({
+  payment,
+  onClose,
+  onRecorded,
+}: {
+  payment: AdminPayment | null
+  onClose: () => void
+  onRecorded: () => void
+}) {
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
+
+  useEffect(() => {
+    setWorking(false)
+    setError(null)
+    setDone(false)
+  }, [payment?.id])
+
+  const record = async () => {
+    if (!payment) return
+    setWorking(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/admin/bookings/${payment.id}/record-payment`, { method: "POST" })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.error || "Could not record the payment.")
+      setDone(true)
+      onRecorded()
+    } catch (e: any) {
+      setError(e?.message || "Could not record the payment.")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <Dialog open={!!payment} onOpenChange={(open) => !open && !working && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{done ? "Payment recorded" : "Record payment from Stripe"}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-2 text-sm">
+              <p>
+                <span className="font-medium text-foreground">{payment?.customerName}</span> —{" "}
+                <span className="font-medium text-foreground">{payment?.tripTitle}</span>
+              </p>
+              {done ? (
+                <p>
+                  The booking is confirmed, and the confirmation emails have gone to the customer and to you. It
+                  now shows under Paid in full (or Balance due for a deposit).
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Stripe already took this payment; it just never reached this site. This reads it from Stripe
+                    and confirms the booking exactly as if it had arrived normally: the booking appears in
+                    Inquiries and the customer&apos;s My Bookings, and the confirmation emails go to the customer
+                    and to you.
+                  </p>
+                  <p>Nothing is charged.</p>
+                </>
+              )}
+              {error && <p className="text-red-600">{error}</p>}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2 sm:gap-0">
+          {done ? (
+            <Button onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={working}>
+                Back
+              </Button>
+              <Button onClick={record} disabled={working} className="bg-green-700 text-white hover:bg-green-700/90">
+                {working ? "Recording..." : "Record payment"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

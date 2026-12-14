@@ -11,8 +11,8 @@ import {
   BookingPriceError,
   resolveBookingPrice,
 } from '@/lib/resolve-booking-price'
+import { paymentLinkSmsBody } from '@/lib/payment-link-sms'
 import {
-  bankOrCardAmountText,
   calculatePaymentAmounts,
   type PaymentLinkResult,
 } from '@/lib/booking-price'
@@ -160,9 +160,6 @@ async function sendPaymentLinkSmsInner(
   const bookingId = randomUUID()
   const payUrl = `${appUrl}/pay/${bookingId}`
   const sessionKey = paymentLinkSessionKey(bookingId)
-  // Every price in the text includes the card fee for card payers.
-  const amountText = bankOrCardAmountText(depositAmount, cardFeePercent)
-  const balanceText = bankOrCardAmountText(amounts.remainingCents, cardFeePercent)
 
   // The pending booking row IS the link: /pay/[id] reads it and fills in the
   // Stripe session, payment method and card fee when a method is chosen. So
@@ -233,9 +230,16 @@ async function sendPaymentLinkSmsInner(
     await twilioClient.messages.create({
       to: toPhone,
       from: process.env.TWILIO_PHONE_NUMBER,
-      body: isFullPayment
-        ? `4 Seasons Golf Tour: Your payment link for ${tripTitle} is ready. Pay in full (${amountText}) here: ${payUrl} Reply STOP to opt out.`
-        : `4 Seasons Golf Tour: Your payment link for ${tripTitle} is ready. Pay your ${depositPercentage}% deposit (${amountText}) here: ${payUrl} The remaining balance (${balanceText}) will be automatically charged to the same payment method on ${autoChargeDateDisplay}. Reply STOP to opt out.`,
+      body: paymentLinkSmsBody({
+        tripTitle,
+        payUrl,
+        amountCents: depositAmount,
+        remainingCents: amounts.remainingCents,
+        cardFeePercent,
+        isFullPayment,
+        depositPercentage,
+        autoChargeDateDisplay,
+      }),
     })
   } catch (smsError) {
     console.error('[sms-link] Twilio refused the message:', smsError)

@@ -21,7 +21,6 @@ export interface CardPayOptionProps {
   successUrl: string
   amountCents: number
   feePercent: number
-  saveForLater: boolean
   billingName?: string
   billingEmail?: string
 }

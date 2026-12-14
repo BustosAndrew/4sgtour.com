@@ -174,7 +174,6 @@ export default async function PaymentLinkPage({
                   successUrl="/checkout/custom/success"
                   amountCents={paymentCents}
                   feePercent={feePercent}
-                  saveForLater={!isFullPayment}
                   billingName={row.customer_name || undefined}
                   billingEmail={row.customer_email || undefined}
                 />

@@ -17,6 +17,7 @@
 
 import { paidTowardTrip, bookingTripTotal } from '@/lib/cancellation-policy'
 import { CHECKOUT_TTL_MS } from '@/lib/checkout-expiry'
+import type { PaymentAttemptInfo } from '@/lib/payment-attempt'
 
 /** How long a pending checkout / texted link can still be paid. */
 export const PENDING_PAYABLE_MS = CHECKOUT_TTL_MS
@@ -85,6 +86,8 @@ export interface AdminPayment {
   remaining: number
   /** Pending rows: what the open checkout / link would charge now */
   amountDueNow: number
+  /** Pending rows: the deposit or full payment it is for, before any card fee */
+  paymentAmount: number
   /** Date the charge cron bills the saved payment method, if it will */
   autoChargeDate: string | null
   /** Date the balance is due when it is paid from a link instead */
@@ -94,6 +97,13 @@ export interface AdminPayment {
   chargeAttempts: number
   lastChargeError: string | null
   reminderSentAt: string | null
+  /**
+   * Pending rows only: what Stripe says happened to the attempt, and why it
+   * isn't paid (filled in by GET /api/admin/payments; null if not looked up)
+   */
+  attempt: PaymentAttemptInfo | null
+  /** The Stripe attempt id (cs_… / pi_… / paylink_…) */
+  attemptId: string | null
 }
 
 function money(value: unknown): number {
@@ -179,12 +189,15 @@ export function toAdminPayment(row: any, now = Date.now()): AdminPayment {
     clearingAmount: clearing,
     remaining,
     amountDueNow: pending ? money(row.total_paid) : 0,
+    paymentAmount: pending ? money(row.deposit_amount) : 0,
     autoChargeDate: row.auto_charge_date ?? null,
     dueDate: row.remainder_due_date ?? null,
     hasSavedPaymentMethod: !!(row.stripe_customer_id && row.stripe_payment_method_id),
     chargeAttempts: Number(row.charge_attempts || 0),
     lastChargeError: row.last_charge_error ?? null,
     reminderSentAt: row.payment_reminder_sent_at ?? null,
+    attempt: null,
+    attemptId: row.stripe_checkout_session_id ?? null,
   }
 }
 

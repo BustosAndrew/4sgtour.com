@@ -121,8 +121,6 @@ export interface StartCardPaymentOptions {
   quote: CardQuote
   /** The booking's credit card fee, kept in metadata for the webhook */
   bookingFeePercent: number
-  /** Keep the card for the balance auto-charge (setup_future_usage) */
-  saveForLater: boolean
   description: string
   /**
    * Everything the webhook needs to record the payment — the same keys a
@@ -155,7 +153,12 @@ export async function startCardPayment(
       amount: quote.totalCents,
       currency: 'usd',
       payment_method_types: ['card'],
-      ...(options.saveForLater ? { setup_future_usage: 'off_session' as const } : {}),
+      // Every card is kept (decided 2026-12-14), deposit or full payment, so
+      // an admin can charge it later: the balance, or a retry. The customer
+      // agrees to it on the form (cardPayment.saveConsent). The webhook
+      // attaches it to a Stripe customer once paid. Must match the form's
+      // setupFutureUsage, or Stripe rejects the confirm.
+      setup_future_usage: 'off_session',
       description: options.description.slice(0, 1000),
       // No receipt_email: in live mode it makes Stripe send its own receipt
       // whatever the dashboard says; our confirmation emails cover it, as

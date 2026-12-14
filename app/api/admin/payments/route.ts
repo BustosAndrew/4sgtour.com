@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getUserType } from '@/lib/supabase/get-user-type'
 import { PAYMENT_COLUMNS, toAdminPayment } from '@/lib/admin-payments'
+import { stripe } from '@/lib/stripe'
+import { describePaymentAttempt } from '@/lib/payment-attempt-server'
+import { runWithConcurrency } from '@/lib/run-with-concurrency'
 
 /**
  * GET /api/admin/payments — Admin → Payments.
@@ -11,6 +14,10 @@ import { PAYMENT_COLUMNS, toAdminPayment } from '@/lib/admin-payments'
  * clearing, balances due (with their charge / due date) and paid bookings.
  * Cancelled and refunded bookings are managed in Admin → Inquiries; expired
  * and failed checkouts never took money and are left out.
+ *
+ * Every pending row is looked up in Stripe (read-only, a few at a time) so
+ * the list can say why it isn't paid — declined and why, a bank check left
+ * unfinished, paid but not recorded — and what to do about it.
  *
  * Cookie-bound client: RLS lets admins read stripe_bookings, so it is a
  * second gate after getUserType().
@@ -40,7 +47,16 @@ export async function GET() {
   }
 
   const now = Date.now()
-  return NextResponse.json({
-    payments: (data || []).map((row) => toAdminPayment(row, now)),
-  })
+  const payments = (data || []).map((row) => toAdminPayment(row, now))
+  const pending = payments.filter((p) =>
+    ['awaiting_payment', 'stale', 'unrecorded_payment'].includes(p.stage),
+  )
+  await runWithConcurrency(
+    pending.map((p) => async () => {
+      p.attempt = await describePaymentAttempt(stripe, p.attemptId)
+    }),
+    5,
+  )
+
+  return NextResponse.json({ payments })
 }

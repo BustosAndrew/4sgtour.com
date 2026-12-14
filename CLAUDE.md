@@ -314,8 +314,15 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
     session (`sessionFromCardPayment()`), taking the fee as exact. The PaymentIntent carries the
     same metadata keys a session for that payment would.
   - Apple Pay / Google Pay are off in the form: their sheet shows the amount before the card is
-    known. The Payment Element's `setupFutureUsage` must match the server's (deposits that will be
-    auto-charged), or Stripe rejects the confirm.
+    known. The Payment Element's `setupFutureUsage` must match the server's, or Stripe rejects
+    the confirm.
+  - **Every card is saved** (decided 2026-12-14), deposit or full payment, on all three card
+    pages: `setup_future_usage: 'off_session'` always, and the form shows the consent line above
+    Pay (`cardPayment.saveConsent`: kept on file with Stripe, charged later for this booking — the
+    balance and other charges the customer agrees to). The webhook attaches the card to a Stripe
+    customer once paid. Before this only deposits that would be auto-charged were saved, and
+    Stripe refuses to save a card afterwards; the webhook then leaves `stripe_payment_method_id`
+    empty rather than recording a card that can't be charged. Bank (ACH) checkouts are unchanged.
 - **No per-trip Stripe setup.** Every session prices its line items inline (`price_data`) from
   the database at payment time, so a trip can take payments as soon as it is saved. Don't create
   Stripe Products/Prices for trips: the old "Generate Stripe Configuration" button and the
@@ -336,11 +343,17 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
 - Saving a trip updates its `packages` rows **in place** (by id). Never go back to
   delete-and-reinsert: new ids null `stripe_bookings.package_id` (`ON DELETE SET NULL`) and
   break checkout for anyone mid-booking with "Package not found".
-- [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) is the only writer that
-  confirms a `stripe_bookings` row. Verify signatures with `STRIPE_WEBHOOK_SECRET`. The Stripe
-  endpoint must be subscribed to: `checkout.session.completed`, `checkout.session.expired`,
+- [app/api/stripe/webhook/route.ts](app/api/stripe/webhook/route.ts) verifies the signature
+  (`STRIPE_WEBHOOK_SECRET`) and dispatches to [lib/stripe-webhook-handlers.ts](lib/stripe-webhook-handlers.ts),
+  the only code that confirms a `stripe_bookings` row. The Stripe endpoint must be subscribed to:
+  `checkout.session.completed`, `checkout.session.expired`,
   `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
-  `payment_intent.succeeded`, `payment_intent.payment_failed`.
+  `payment_intent.succeeded`, `payment_intent.payment_failed` — without the `payment_intent.*`
+  pair no card payment is ever recorded (that happened from 2026-11-23 to 2026-12-14).
+  `handleCheckoutComplete` does nothing for a payment already recorded (or a booking since
+  cancelled / refunded), so a redelivered or resent event never emails twice. Admin → Payments'
+  **Record payment** (`/api/admin/bookings/[id]/record-payment`) runs that same handler on a
+  payment read from Stripe, for one the webhook never received.
 - **US bank (ACH) payments settle days later.** `checkout.session.completed` then arrives with
   `payment_status: 'unpaid'`: the row is written as `processing` (migration `058`) and the
   customer is told it's clearing; `async_payment_succeeded` confirms it (re-running the normal
@@ -402,7 +415,25 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   It runs the cron's own charge ([lib/balance-charge.ts](lib/balance-charge.ts)) — same request,
   same per-booking-per-day idempotency key — so it can't double-charge a booking the 08:00 run is
   billing; keep the two on that one helper and add nothing caller-specific to the PaymentIntent.
-  A decline only records `last_charge_error`; the date and retry count are left alone.
+  A decline only records `last_charge_error`; the date and retry count are left alone. After a
+  decline the button reads *Retry charge*, and the error is explained in plain English
+  (`describeChargeError()`).
+  **Why isn't it paid?** (2026-12-14) `GET /api/admin/payments` asks Stripe about every pending
+  row (`describePaymentAttempt()`, [lib/payment-attempt-server.ts](lib/payment-attempt-server.ts),
+  read-only, 5 at a time) and the card shows the answer with what to do: declined and why (the
+  reason is read from the failed charge, so it survives our cancel), blocked by Radar, 3-D Secure
+  left unfinished, checkout still open, link unused, or **paid in Stripe but not recorded**
+  (spotted at once, not only by the next cleanup). Decline codes → words live in
+  [lib/payment-attempt.ts](lib/payment-attempt.ts).
+  **Retry — send new payment link** (`/api/admin/bookings/[id]/payment-link`): a card-form card
+  is only saved for a deposit that will be auto-charged, and a declined one never is, so a
+  failed or lapsed payment can't be charged again from admin. The retry closes the old attempt
+  in Stripe (refused if it was in fact paid), writes a fresh SMS-link row for the same booking
+  and amount (`booking_details.resent_from_booking`; the old row becomes `expired` with
+  `replaced_by_payment_link`), and texts `/pay/[newId]` on the row's own site and/or returns it to
+  copy. Custom packages get *Copy package page link* instead — `/package/[id]` is always payable.
+  Found on 2026-12-14: the webhook had received nothing since 2026-11-23, so check the endpoint
+  is subscribed to the `payment_intent.*` events — card-form payments are recorded only from them.
 - Stripe's hosted pages, and the card form on `/pay/[id]` and `/package/[id]`, send customers to
   `/checkout/custom/success` — public, because most are guests and `/bookings` requires signing
   in.
@@ -627,7 +658,9 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
-bookings/[id]/schedule, bookings/[id]/charge-balance, settings/card-fee, home-videos), `/api/inquiry`, `/api/messages`,
+bookings/[id]/schedule, bookings/[id]/charge-balance, bookings/[id]/payment-link,
+bookings/[id]/record-payment, settings/card-fee,
+home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`
 (SMS-link payments, public), `/api/package/[id]/checkout` and `/api/package/[id]/card`

@@ -66,7 +66,6 @@ export async function POST(
         confirmationTokenId: body.confirmationTokenId,
         quote,
         bookingFeePercent: charge.feePercent,
-        saveForLater: !charge.isFullPayment,
         description: charge.description,
         metadata: charge.metadata,
         beforeConfirm: async (paymentIntentId) =>

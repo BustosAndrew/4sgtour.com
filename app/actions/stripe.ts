@@ -365,7 +365,6 @@ export async function payTripByCard(
       confirmationTokenId: request.confirmationTokenId,
       quote,
       bookingFeePercent: trip.cardFeePercent,
-      saveForLater: !trip.isFullPayment,
       description: trip.description,
       metadata: trip.metadata,
       beforeConfirm: async (paymentIntentId) => {

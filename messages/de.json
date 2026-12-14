@@ -873,6 +873,7 @@
     "changeCard": "Andere Karte verwenden",
     "amountUpdated": "Der Betrag für diese Karte hat sich geändert. Es wurde nichts belastet – bitte prüfen Sie den neuen Betrag und tippen Sie erneut auf Bezahlen.",
     "secure": "Ihre Kartendaten gehen direkt an Stripe und werden von uns nicht gespeichert.",
+    "saveConsent": "Mit der Zahlung erlauben Sie 4 Seasons Golf Tour, diese Karte bei Stripe zu hinterlegen und später für diese Buchung zu belasten: mit dem Restbetrag und weiteren Kosten, denen Sie zustimmen.",
     "errorDeclined": "Ihre Karte wurde abgelehnt. Es wurde nichts belastet – bitte versuchen Sie eine andere Karte.",
     "errorExpiredCard": "Diese Karte ist abgelaufen. Bitte verwenden Sie eine andere Karte.",
     "errorIncorrectCvc": "Der Sicherheitscode (CVC) ist falsch. Bitte prüfen Sie ihn und versuchen Sie es erneut.",

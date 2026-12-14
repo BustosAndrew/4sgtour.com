@@ -431,7 +431,6 @@ export function StripeCheckout({
           <CardPaymentForm
             amountCents={cardPayment.amounts.paymentCents}
             feePercent={cardPayment.cardFeePercent}
-            saveForLater={cardPayment.paymentType !== 'full'}
             billingName={cardPayment.params.customerName}
             billingEmail={cardPayment.params.customerEmail}
             submit={submitCard}

@@ -63,7 +63,6 @@ export async function POST(
         confirmationTokenId: body.confirmationTokenId,
         quote,
         bookingFeePercent: payment.feePercent,
-        saveForLater: payment.saveForLater,
         description: payment.description,
         metadata: payment.metadata,
       }),

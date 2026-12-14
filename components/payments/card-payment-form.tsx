@@ -37,8 +37,6 @@ export interface CardPaymentFormProps {
   amountCents: number
   /** The booking's credit card fee, for the note above the form */
   feePercent: number
-  /** Keep the card for the balance auto-charge — must match the server */
-  saveForLater: boolean
   billingName?: string
   billingEmail?: string
   /** Sends the request to this payment's server endpoint */
@@ -80,14 +78,16 @@ export function CardPaymentForm(props: CardPaymentFormProps) {
       amount: Math.max(50, props.amountCents),
       currency: 'usd',
       paymentMethodTypes: ['card'],
-      ...(props.saveForLater ? { setupFutureUsage: 'off_session' as const } : {}),
+      // Every card is saved for later charges — must match the server
+      // (lib/card-payment-server.ts), or Stripe rejects the confirm.
+      setupFutureUsage: 'off_session',
       locale: STRIPE_LOCALES[locale] || 'auto',
       appearance: {
         theme: 'stripe',
         variables: { colorPrimary: '#3D5A80', borderRadius: '4px' },
       },
     }),
-    [props.amountCents, props.saveForLater, locale],
+    [props.amountCents, locale],
   )
   return (
     <Elements stripe={getStripe()} options={options}>
@@ -308,6 +308,8 @@ function CardPaymentFields({
               {notice}
             </p>
           )}
+
+          <p className="text-xs text-muted-foreground">{t('saveConsent')}</p>
 
           <Button
             onClick={pay}
