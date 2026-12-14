@@ -133,7 +133,10 @@ function isFullPaymentAttempt(payment: AdminPayment) {
 function scheduleText(payment: AdminPayment) {
   if (payment.stage !== "balance_due") return null
   if (payment.autoChargeDate && payment.hasSavedPaymentMethod) {
-    return `Charged automatically on ${formatDate(payment.autoChargeDate)} to the saved payment method`
+    // Not charged yet in either case — the balance above is still owed.
+    return payment.autoChargeDate <= todayUtc()
+      ? `Not charged yet — it was scheduled for ${formatDate(payment.autoChargeDate)}, so the next daily run (08:00 UTC) charges it to the saved payment method. Change the charge date to stop that.`
+      : `Will be charged automatically on ${formatDate(payment.autoChargeDate)} to the saved payment method (not charged yet)`
   }
   if (payment.hasSavedPaymentMethod) {
     return payment.chargeAttempts > 0
