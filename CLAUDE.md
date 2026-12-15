@@ -442,7 +442,9 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   taken from Stripe (deposit / full payment, and the balance once charged), works out the fee the
   card actually used owed (`cardFeePercentForMethod` × the booking's percentage, so none for
   debit, prepaid or bank) and compares it with the fee kept (PaymentIntent metadata, else the
-  Checkout session's, less any `settleCardFee` refund). `GET /api/admin/payments` runs it for
+  Checkout session's, less any `settleCardFee` refund, else the row's own `processing_fee`:
+  sessions from before 2026-11-22 charged the fee without noting it in Stripe's metadata, and
+  Charge now and the balance link once asked three such customers for it again). `GET /api/admin/payments` runs it for
   paid rows whose recorded fees look short (`mayHaveMissedCardFee()`, a cheap pre-check) and
   the card **adds what is owed to Remaining** (`missedCardFee`), with the payment it came from.
   **Charge now always collects it**: with a balance due it is added to the balance charge

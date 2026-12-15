@@ -61,14 +61,18 @@ const toCents = (dollars: unknown) =>
  * on the PaymentIntent's metadata; a Checkout session keeps it on the
  * session, and a card session's fee may since have been partly refunded by
  * settleCardFee() — the only refund a confirmed booking's payment carries
- * (cancellation refunds move the row to cancelled / refunded). Old SMS-link
- * sessions from before the fee have none: 0.
+ * (cancellation refunds move the row to cancelled / refunded).
+ *
+ * null when Stripe doesn't say: sessions from before 2026-11-22 charged the
+ * fee as a line item without noting it in the metadata, and old SMS-link
+ * sessions charged none. The booking row's own processing_fee tells those
+ * apart — never take null as "no fee was paid".
  */
 async function feeKeptOn(
   stripe: Stripe,
   paymentIntent: Stripe.PaymentIntent,
   refundedCents: number,
-): Promise<number> {
+): Promise<number | null> {
   if (paymentIntent.metadata?.processing_fee !== undefined) {
     return toCents(paymentIntent.metadata.processing_fee)
   }
@@ -76,8 +80,9 @@ async function feeKeptOn(
     payment_intent: paymentIntent.id,
     limit: 1,
   })
-  const charged = toCents(sessions.data[0]?.metadata?.processing_fee)
-  return Math.max(0, charged - refundedCents)
+  const charged = sessions.data[0]?.metadata?.processing_fee
+  if (charged === undefined) return null
+  return Math.max(0, toCents(charged) - refundedCents)
 }
 
 /**
@@ -112,8 +117,13 @@ export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<M
     ids.push({ id: balanceId, label: 'Balance' })
   }
 
-  const payments: MissedFeePayment[] = []
-  let caughtUpCents = 0
+  const taken: {
+    id: string
+    label: string
+    paymentIntent: Stripe.PaymentIntent
+    paidCents: number
+    feeCents: number | null
+  }[] = []
   for (const { id, label } of ids) {
     const paymentIntent = await stripe.paymentIntents.retrieve(id, {
       expand: ['payment_method', 'latest_charge'],
@@ -125,7 +135,22 @@ export async function findMissedCardFee(stripe: Stripe, booking: any): Promise<M
         : null
     const refundedCents = charge?.amount_refunded ?? 0
     const paidCents = Math.max(0, paymentIntent.amount_received - refundedCents)
-    const feeKeptCents = await feeKeptOn(stripe, paymentIntent, refundedCents)
+    const feeCents = await feeKeptOn(stripe, paymentIntent, refundedCents)
+    taken.push({ id, label, paymentIntent, paidCents, feeCents })
+  }
+
+  // Fees the booking row records that no payment above accounts for: they
+  // were paid on the payment whose fee Stripe doesn't say.
+  let recordedCents = Math.max(
+    0,
+    toCents(booking.processing_fee) - taken.reduce((sum, t) => sum + (t.feeCents ?? 0), 0),
+  )
+
+  const payments: MissedFeePayment[] = []
+  let caughtUpCents = 0
+  for (const { id, label, paymentIntent, paidCents, feeCents } of taken) {
+    const feeKeptCents = feeCents ?? Math.min(recordedCents, paidCents)
+    if (feeCents === null) recordedCents -= feeKeptCents
     const catchUpCents = Math.min(feeKeptCents, toCents(paymentIntent.metadata?.missed_card_fee))
     caughtUpCents += catchUpCents
     const feeChargedCents = feeKeptCents - catchUpCents
