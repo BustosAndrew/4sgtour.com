@@ -4,9 +4,11 @@ import Stripe from 'stripe'
 import {
   handleBalanceChargeFailed,
   handleBalanceChargeSucceeded,
+  handleBalanceLinkSession,
   handleCheckoutComplete,
   handleCheckoutExpired,
   handleCheckoutPaymentFailed,
+  isBalanceLinkPayment,
   sessionFromCardPayment,
 } from '@/lib/stripe-webhook-handlers'
 
@@ -42,24 +44,28 @@ export async function POST(request: Request) {
   switch (event.type) {
     case 'checkout.session.completed': {
       const session = event.data.object as Stripe.Checkout.Session
-      await handleCheckoutComplete(session)
+      // A balance payment link's bank transfer pays an existing booking.
+      if (isBalanceLinkPayment(session)) await handleBalanceLinkSession(session)
+      else await handleCheckoutComplete(session)
       break
     }
     // US bank (ACH) payments: `completed` arrives while the money is still
     // clearing (payment_status 'unpaid'). The outcome comes days later.
+    // (A balance link's bank transfer settles through its PaymentIntent's
+    // events instead, so these three leave it alone.)
     case 'checkout.session.async_payment_succeeded': {
       const session = event.data.object as Stripe.Checkout.Session
-      await handleCheckoutComplete(session) // payment_status is now 'paid'
+      if (!isBalanceLinkPayment(session)) await handleCheckoutComplete(session) // payment_status is now 'paid'
       break
     }
     case 'checkout.session.async_payment_failed': {
       const session = event.data.object as Stripe.Checkout.Session
-      await handleCheckoutPaymentFailed(session)
+      if (!isBalanceLinkPayment(session)) await handleCheckoutPaymentFailed(session)
       break
     }
     case 'checkout.session.expired': {
       const session = event.data.object as Stripe.Checkout.Session
-      await handleCheckoutExpired(session)
+      if (!isBalanceLinkPayment(session)) await handleCheckoutExpired(session)
       break
     }
     // Card payments made in the card form (lib/card-payment-server.ts), and
@@ -67,7 +73,10 @@ export async function POST(request: Request) {
     // returns 'processing' and settles here; card charges settle in the cron).
     case 'payment_intent.succeeded': {
       const paymentIntent = event.data.object as Stripe.PaymentIntent
-      if (paymentIntent.metadata?.card_payment === 'true') {
+      if (isBalanceLinkPayment(paymentIntent)) {
+        // A balance payment link (card or bank): recorded on its booking.
+        await handleBalanceChargeSucceeded(paymentIntent)
+      } else if (paymentIntent.metadata?.card_payment === 'true') {
         await handleCheckoutComplete(sessionFromCardPayment(paymentIntent), {
           cardPayment: true,
         })

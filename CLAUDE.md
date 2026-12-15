@@ -455,7 +455,26 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   missed fee on a day the daily run already tried the booking gets Stripe's idempotency error,
   never a second charge. Tell the customer before collecting one. (A free-amount "Charge extra
   amount" button existed briefly on 2026-12-14 and was replaced by this.)
-- Stripe's hosted pages, and the card form on `/pay/[id]` and `/package/[id]`, send customers to
+- **Balance payment link** (2026-12-14, Admin → Payments, standard trips with a balance due; a
+  custom package's balance is paid on `/package/[id]`, whose link the card offers to copy).
+  For a saved card that was declined, a customer who wants to pay another way, or no saved card.
+  `POST /api/admin/bookings/[id]/balance-link` `{ action: 'create' }` makes the link and
+  returns it — **nothing is sent**; `{ action: 'text' }` texts it only when the admin presses
+  that button. Kept in `booking_details.balance_link` (token, 7-day expiry, `textedAt`, the
+  last `attemptId`); a new link replaces the old one and closes any payment left open on it.
+  The customer pays at **`/pay/balance/[token]`** (public, service role, the token is the
+  credential; [lib/balance-link.ts](lib/balance-link.ts) /
+  [lib/balance-link-server.ts](lib/balance-link-server.ts)): the balance plus any missed card
+  fee, by card (`/api/pay/balance/[token]/card`, the card form, the booking's fee on the balance
+  for a credit card) or bank (`/api/pay/balance/[token]/checkout`). Both carry
+  `metadata.type = 'balance_payment'` and `booking_id` (on the PaymentIntent too) and are
+  recorded on the **same booking row** by `recordBalancePayment()` — from the webhook, which
+  routes them before every other handler, and at once by the card route; a conditional update
+  makes the second call a no-op. A bank transfer is first marked clearing
+  (`remaining_balance_charged = true`, no settle time, so the daily charge skips it) and a bounce
+  re-opens the balance. A payment for a balance already paid another way is **not** recorded; the
+  admin is emailed to refund one. The card used replaces the booking's saved card.
+- Stripe's hosted pages, and the card form on `/pay/[id]`, `/pay/balance/[token]` and `/package/[id]`, send customers to
   `/checkout/custom/success` — public, because most are guests and `/bookings` requires signing
   in.
 - Vercel Cron ([vercel.json](vercel.json)) runs daily:
@@ -665,7 +684,7 @@ authenticated with a key issued at **Admin → API Access**. Reference:
 
 Public: `/`, `/destinations`, `/destinations/[continent]`,
 `/destinations/[continent]/[destination]`, `/trips/[slug]`, `/trips/[slug]/book`,
-`/package/[id]`, `/pay/[id]` (SMS payment links), `/tournaments`, `/tournaments/[slug]`, `/tournaments/[slug]/[eventSlug]`,
+`/package/[id]`, `/pay/[id]` (SMS payment links), `/pay/balance/[token]` (balance payment links), `/tournaments`, `/tournaments/[slug]`, `/tournaments/[slug]/[eventSlug]`,
 `/tournaments/[slug]/[eventSlug]/tickets`, `/contact`, `/privacy`, `/terms`, `/pro-recommended`
 
 Authenticated: `/bookings`, `/favorites`, `/auth/*` (`login`, `sign-up`, `callback`,
@@ -680,11 +699,12 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
 bookings/[id]/schedule, bookings/[id]/charge-balance, bookings/[id]/payment-link,
-bookings/[id]/record-payment, settings/card-fee,
+bookings/[id]/record-payment, bookings/[id]/balance-link, settings/card-fee,
 home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`
-(SMS-link payments, public), `/api/package/[id]/checkout` and `/api/package/[id]/card`
+(SMS-link payments, public), `/api/pay/balance/[token]/checkout` and
+`/api/pay/balance/[token]/card` (balance payment links, public), `/api/package/[id]/checkout` and `/api/package/[id]/card`
 (custom-package payments,
 public), `/api/bookings/[id]/cancel` (customer self-cancellation, signed in)
 

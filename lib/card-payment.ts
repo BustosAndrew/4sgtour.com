@@ -31,7 +31,12 @@ export interface CardQuote {
   /** The fee percentage that applies to this card (0 for debit / prepaid) */
   feePercent: number
   feeCents: number
-  /** paymentCents + feeCents: what Pay will charge */
+  /**
+   * A card fee an earlier payment missed, charged with this one (balance
+   * payment links only — lib/balance-link-server.ts). Not part of feeCents.
+   */
+  missedFeeCents?: number
+  /** paymentCents + feeCents (+ missedFeeCents): what Pay will charge */
   totalCents: number
   funding: CardFunding
   /** Why this credit card pays less than the trip's fee, if it does */

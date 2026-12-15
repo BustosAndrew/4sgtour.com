@@ -19,6 +19,7 @@ import { paidTowardTrip, bookingTripTotal } from '@/lib/cancellation-policy'
 import { CHECKOUT_TTL_MS } from '@/lib/checkout-expiry'
 import type { PaymentAttemptInfo } from '@/lib/payment-attempt'
 import { cardFeeCents, getBookingCardFeePercent } from '@/lib/booking-price'
+import { toAdminBalanceLink, type AdminBalanceLink } from '@/lib/balance-link'
 
 /**
  * A card fee an earlier payment missed, charged on its own to the saved
@@ -198,6 +199,8 @@ export interface AdminPayment {
    * Included in what the card shows as remaining; Charge now collects it.
    */
   missedCardFee: MissedCardFee | null
+  /** The booking's balance payment link, if one was made (lib/balance-link.ts) */
+  balanceLink: AdminBalanceLink | null
   /** The Stripe attempt id (cs_… / pi_… / paylink_…) */
   attemptId: string | null
 }
@@ -296,6 +299,7 @@ export function toAdminPayment(row: any, now = Date.now()): AdminPayment {
     attempt: null,
     extraCharges: readExtraCharges(row.booking_details),
     missedCardFee: null,
+    balanceLink: toAdminBalanceLink(row.booking_details, row.site_url, now),
     attemptId: row.stripe_checkout_session_id ?? null,
   }
 }

@@ -817,7 +817,7 @@
     "packageCancelledMessage": "Dieses Paket wurde storniert. Bei Fragen kontaktieren Sie uns bitte.",
     "payByBank": "Banküberweisung · {amount}",
     "payByCard": "Karte · {amount}",
-    "cardFeeNote": "Bei Kreditkartenzahlung fällt eine Bearbeitungsgebühr von {rate} ({fee}) an, bei kanadischen Kreditkarten höchstens 2,4%. Debit- und Prepaidkarten sowie US-Banküberweisungen sind gebührenfrei. Sie sehen den genauen Betrag vor der Zahlung.",
+    "cardFeeNote": "Bei Kreditkartenzahlung fällt eine Bearbeitungsgebühr von {rate} ({fee}) an. Debit- und Prepaidkarten sowie US-Banküberweisungen sind gebührenfrei. Sie sehen den genauen Betrag vor der Zahlung.",
     "cardFeeNoteNoFee": "Keine Bearbeitungsgebühr für Karten- oder US-Banküberweisungen."
   },
   "paymentSuccess": {
@@ -837,7 +837,7 @@
     "payByBank": "Per Banküberweisung zahlen · {amount}",
     "bankNote": "US-Bankkonto · keine Bearbeitungsgebühr",
     "payByCard": "Per Karte zahlen · {amount}",
-    "cardNote": "Kreditkarten +{rate} ({fee}), bei kanadischen Karten höchstens 2,4%; Debit- und Prepaidkarten gebührenfrei. Sie sehen den genauen Betrag vor der Zahlung.",
+    "cardNote": "Kreditkarten +{rate} ({fee}); Debit- und Prepaidkarten gebührenfrei. Sie sehen den genauen Betrag vor der Zahlung.",
     "cardNoteNoFee": "Keine Bearbeitungsgebühr",
     "letsGo": "Los geht's!",
     "remainingAutoCharge": "Der Restbetrag von {amount} wird am {date} automatisch über die jetzt verwendete Zahlungsmethode abgebucht (bei einer Kreditkarte zzgl. {rate} Gebühr, bei Debitkarten gebührenfrei).",
@@ -851,7 +851,15 @@
     "expiredMessage": "Zahlungslinks sind 24 Stunden gültig. Sie können auf der Buchungsseite der Reise einen neuen anfordern oder uns kontaktieren unter",
     "errorAlreadyPaid": "Diese Buchung ist bereits bezahlt.",
     "errorExpired": "Dieser Zahlungslink ist abgelaufen.",
-    "errorCheckoutFailed": "Die Zahlung konnte nicht gestartet werden. Es wurde nichts belastet. Bitte versuchen Sie es gleich noch einmal oder kontaktieren Sie uns."
+    "errorCheckoutFailed": "Die Zahlung konnte nicht gestartet werden. Es wurde nichts belastet. Bitte versuchen Sie es gleich noch einmal oder kontaktieren Sie uns.",
+    "balanceEyebrow": "Restbetrag",
+    "remainingBalance": "Restbetrag",
+    "missedFee": "Bei einer früheren Zahlung nicht berechnete Kartengebühr",
+    "balanceCardNote": "Kreditkarten +{rate} ({fee}) auf den Restbetrag; Debit- und Prepaidkarten gebührenfrei. Sie sehen den genauen Betrag vor der Zahlung.",
+    "balancePaidMessage": "Vielen Dank – der Restbetrag für diese Buchung ist bezahlt. Eine Bestätigung per E-Mail ist unterwegs.",
+    "balanceExpiredTitle": "Dieser Zahlungslink ist nicht mehr gültig",
+    "balanceExpiredMessage": "Für einen neuen Link kontaktieren Sie uns bitte unter",
+    "balanceUnavailable": "Die Zahlung kann gerade nicht geladen werden. Es wurde nichts belastet – bitte laden Sie die Seite gleich neu oder kontaktieren Sie uns."
   },
   "cardPayment": {
     "intro": "Für Kreditkarten fällt eine Gebühr von {rate} an, für Debit- und Prepaidkarten keine. Sie sehen den genauen Betrag für Ihre Karte, bevor etwas belastet wird.",
@@ -865,6 +873,7 @@
     "payment": "Zahlung",
     "fee": "Kreditkartengebühr ({rate})",
     "noFee": "Keine Kartengebühr",
+    "missedFee": "Bei einer früheren Zahlung nicht berechnete Kartengebühr",
     "feeNoteCanada": "Für kanadische Kreditkarten höchstens {rate}.",
     "feeNoteQuebec": "Keine Kartengebühr bei einer Rechnungsadresse in Québec.",
     "total": "Gesamt",

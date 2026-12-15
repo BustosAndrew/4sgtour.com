@@ -289,6 +289,12 @@ function CardPaymentFields({
                   </div>
                 )
               )}
+              {(quote.missedFeeCents ?? 0) > 0 && (
+                <div className="flex justify-between text-muted-foreground">
+                  <span>{t('missedFee')}</span>
+                  <span>{money(quote.missedFeeCents ?? 0)}</span>
+                </div>
+              )}
               {quote.feeNote && (
                 <p className="text-xs text-muted-foreground">
                   {quote.feeNote === 'quebec'

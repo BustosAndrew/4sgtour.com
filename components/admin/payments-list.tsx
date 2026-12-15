@@ -31,6 +31,7 @@ import {
 } from "lucide-react"
 import { parseCalendarDate } from "@/lib/calendar-date"
 import { todayUtc, type AdminPayment, type PaymentStage } from "@/lib/admin-payments"
+import type { AdminBalanceLink } from "@/lib/balance-link"
 import { describeChargeError, type PaymentAttemptInfo } from "@/lib/payment-attempt"
 import type { BalanceChargeQuote } from "@/lib/balance-charge"
 import { CardFeeSettings } from "@/components/admin/card-fee-settings"
@@ -167,6 +168,7 @@ export function PaymentsList() {
   const [chargeTarget, setChargeTarget] = useState<AdminPayment | null>(null)
   const [linkTarget, setLinkTarget] = useState<AdminPayment | null>(null)
   const [recordTarget, setRecordTarget] = useState<AdminPayment | null>(null)
+  const [balanceLinkTarget, setBalanceLinkTarget] = useState<AdminPayment | null>(null)
 
   const load = async () => {
     // (also called after a refused cancel, which may have flagged a row)
@@ -306,10 +308,20 @@ export function PaymentsList() {
               onChargeNow={() => setChargeTarget(payment)}
               onSendLink={() => setLinkTarget(payment)}
               onRecord={() => setRecordTarget(payment)}
+              onBalanceLink={() => setBalanceLinkTarget(payment)}
             />
           ))
         )}
       </div>
+
+      <BalanceLinkDialog
+        payment={balanceLinkTarget}
+        onClose={() => setBalanceLinkTarget(null)}
+        onChanged={(id, link) => {
+          setPayments((prev) => prev.map((p) => (p.id === id ? { ...p, balanceLink: link } : p)))
+          setBalanceLinkTarget((prev) => (prev && prev.id === id ? { ...prev, balanceLink: link } : prev))
+        }}
+      />
 
       <RecordPaymentDialog
         payment={recordTarget}
@@ -371,6 +383,7 @@ function PaymentCard({
   onChargeNow,
   onSendLink,
   onRecord,
+  onBalanceLink,
 }: {
   payment: AdminPayment
   onCancel: () => void
@@ -378,6 +391,7 @@ function PaymentCard({
   onChargeNow: () => void
   onSendLink: () => void
   onRecord: () => void
+  onBalanceLink: () => void
 }) {
   const badge = STAGE_BADGE[payment.stage]
   const unrecorded = payment.stage === "unrecorded_payment"
@@ -386,7 +400,7 @@ function PaymentCard({
   // A new link can replace any unpaid attempt — not one Stripe says was paid.
   const canSendLink = pending && !paidInStripe && !payment.inquiryId && !!payment.tripId
   const packageUrl =
-    pending && payment.inquiryId
+    (pending || payment.stage === "balance_due") && payment.inquiryId
       ? `${(payment.siteUrl || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "")}/package/${payment.inquiryId}`
       : null
   const missedFee = missedFeeDollars(payment)
@@ -396,6 +410,8 @@ function PaymentCard({
   const feeExcluded = payment.remaining > 0 && payment.cardFeePercent > 0
   // Charge now: the balance (plus any missed fee), or a missed fee alone on a
   // booking paid in full.
+  const canSendBalanceLink = payment.stage === "balance_due" && !payment.inquiryId
+  const balanceLink = payment.balanceLink && !payment.balanceLink.expired ? payment.balanceLink : null
   const canChargeNow =
     payment.hasSavedPaymentMethod &&
     (payment.stage === "balance_due" || (payment.stage === "paid_in_full" && missedFee > 0))
@@ -472,6 +488,17 @@ function PaymentCard({
             <div className="flex items-start gap-2 text-sm">
               <CalendarClock className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
               <span>{schedule}</span>
+            </div>
+          )}
+
+          {balanceLink && payment.stage === "balance_due" && (
+            <div className="flex items-start gap-2 text-sm">
+              <Link2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
+              <span>
+                Balance payment link made {formatDateTime(balanceLink.createdAt)}
+                {balanceLink.textedAt ? `, texted ${formatDateTime(balanceLink.textedAt)}` : ", not texted"} · works until{" "}
+                {formatDateTime(balanceLink.expiresAt)}
+              </span>
             </div>
           )}
 
@@ -616,7 +643,13 @@ function PaymentCard({
                 {payment.lastChargeError ? "Retry charge" : "Charge now"}
               </Button>
             )}
-                        {paidInStripe && !payment.inquiryId && (
+                        {canSendBalanceLink && (
+              <Button variant="outline" size="sm" onClick={onBalanceLink}>
+                <Link2 className="mr-2 h-4 w-4" />
+                Balance payment link
+              </Button>
+            )}
+            {paidInStripe && !payment.inquiryId && (
               <Button size="sm" onClick={onRecord} className="bg-green-700 text-white hover:bg-green-700/90">
                 <CheckCircle className="mr-2 h-4 w-4" />
                 Record payment
@@ -871,6 +904,154 @@ function PaymentLinkDialog({
                 {working ? "Creating..." : sendText ? "Create and text link" : "Create link"}
               </Button>
             </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** "Dec 14, 2026, 3:05 PM" in the admin's own time zone */
+function formatDateTime(iso: string) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+}
+
+/**
+ * A link the customer can pay the remaining balance with themselves
+ * (POST /api/admin/bookings/[id]/balance-link, lib/balance-link.ts) — after a
+ * declined card, or for a booking with no saved card. Making it sends
+ * nothing: the admin copies it, or texts it with a separate button.
+ */
+function BalanceLinkDialog({
+  payment,
+  onClose,
+  onChanged,
+}: {
+  payment: AdminPayment | null
+  onClose: () => void
+  onChanged: (id: string, link: AdminBalanceLink) => void
+}) {
+  const [working, setWorking] = useState<null | "create" | "text">(null)
+  const [error, setError] = useState<string | null>(null)
+  const [confirmReplace, setConfirmReplace] = useState(false)
+
+  useEffect(() => {
+    setWorking(null)
+    setError(null)
+    setConfirmReplace(false)
+  }, [payment?.id])
+
+  const link = payment?.balanceLink && !payment.balanceLink.expired ? payment.balanceLink : null
+  const missed = payment ? missedFeeDollars(payment) : 0
+
+  const call = async (action: "create" | "text") => {
+    if (!payment) return
+    setWorking(action)
+    setError(null)
+    try {
+      const response = await fetch(`/api/admin/bookings/${payment.id}/balance-link`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.link) throw new Error(data.error || "Something went wrong.")
+      onChanged(payment.id, data.link)
+      setConfirmReplace(false)
+    } catch (e: any) {
+      setError(e?.message || "Something went wrong.")
+    } finally {
+      setWorking(null)
+    }
+  }
+
+  return (
+    <Dialog open={!!payment} onOpenChange={(open) => !open && !working && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Balance payment link</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-3 text-sm">
+              <p>
+                <span className="font-medium text-foreground">{payment?.customerName}</span> —{" "}
+                <span className="font-medium text-foreground">{payment?.tripTitle}</span>
+              </p>
+              <p>
+                The customer pays the remaining balance of{" "}
+                <span className="font-medium text-foreground">{payment ? money(payment.remaining) : ""}</span>
+                {missed > 0 ? ` plus the ${money(missed)} card fee missed earlier` : ""} themselves, by card (plus
+                the {payment?.cardFeePercent ?? 0}% fee on a credit card, none for debit) or by bank transfer. The
+                card they use is saved on the booking. Nothing is sent unless you text it.
+              </p>
+
+              {link ? (
+                <div className="space-y-2 rounded-md border p-3 text-foreground">
+                  <div className="flex gap-2">
+                    <Input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} className="font-mono text-xs" />
+                    <CopyButton text={link.url} label="Copy" />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Made {formatDateTime(link.createdAt)} · works until {formatDateTime(link.expiresAt)} or until the
+                    balance is paid
+                    {link.textedAt ? ` · texted ${formatDateTime(link.textedAt)}` : " · not texted"}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-muted-foreground">
+                  {payment?.balanceLink?.expired ? "The earlier link has expired. " : ""}Make a link to copy or text.
+                  It works for 7 days.
+                </p>
+              )}
+
+              {confirmReplace && (
+                <p className="text-amber-700">
+                  The current link will stop working, and any payment left open on it is closed. Make a new one?
+                </p>
+              )}
+              {error && <p className="text-red-600">{error}</p>}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={onClose} disabled={!!working}>
+            Close
+          </Button>
+          {link ? (
+            <>
+              <Button
+                variant="outline"
+                disabled={!!working}
+                onClick={() => (confirmReplace ? call("create") : setConfirmReplace(true))}
+              >
+                <RefreshCw className="mr-2 h-4 w-4" />
+                {working === "create" ? "Making..." : confirmReplace ? "Yes, make a new link" : "Make a new link"}
+              </Button>
+              <Button
+                onClick={() => call("text")}
+                disabled={!!working || !payment?.customerPhone}
+                className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+                title={payment?.customerPhone ? undefined : "No phone number on this booking"}
+              >
+                <Send className="mr-2 h-4 w-4" />
+                {working === "text"
+                  ? "Texting..."
+                  : link.textedAt
+                    ? `Text again to ${payment?.customerPhone || "customer"}`
+                    : `Text to ${payment?.customerPhone || "customer"}`}
+              </Button>
+            </>
+          ) : (
+            <Button
+              onClick={() => call("create")}
+              disabled={!!working}
+              className="bg-[#274C77] text-white hover:bg-[#274C77]/90"
+            >
+              <Link2 className="mr-2 h-4 w-4" />
+              {working === "create" ? "Making..." : "Make link"}
+            </Button>
           )}
         </DialogFooter>
       </DialogContent>

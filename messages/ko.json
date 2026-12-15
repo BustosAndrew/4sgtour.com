@@ -817,7 +817,7 @@
     "packageCancelledMessage": "이 패키지는 취소되었습니다. 문의 사항이 있으시면 저희에게 연락해 주세요.",
     "payByBank": "계좌이체 · {amount}",
     "payByCard": "카드 · {amount}",
-    "cardFeeNote": "신용카드 결제 시 {rate} 결제 수수료({fee})가 추가됩니다(캐나다 발행 신용카드는 최대 2.4%). 체크카드·선불카드와 미국 은행 계좌이체는 수수료가 없습니다. 결제 전에 정확한 금액을 확인하실 수 있습니다.",
+    "cardFeeNote": "신용카드 결제 시 {rate} 결제 수수료({fee})가 추가됩니다. 체크카드·선불카드와 미국 은행 계좌이체는 수수료가 없습니다. 결제 전에 정확한 금액을 확인하실 수 있습니다.",
     "cardFeeNoteNoFee": "카드 결제와 미국 은행 계좌이체 모두 수수료가 없습니다."
   },
   "paymentSuccess": {
@@ -837,7 +837,7 @@
     "payByBank": "계좌이체로 결제 · {amount}",
     "bankNote": "미국 은행 계좌 · 결제 수수료 없음",
     "payByCard": "카드로 결제 · {amount}",
-    "cardNote": "신용카드는 {rate} ({fee}) 추가(캐나다 발행 카드는 최대 2.4%), 체크카드·선불카드는 수수료 없음. 결제 전에 정확한 금액을 확인하실 수 있습니다.",
+    "cardNote": "신용카드는 {rate} ({fee}) 추가, 체크카드·선불카드는 수수료 없음. 결제 전에 정확한 금액을 확인하실 수 있습니다.",
     "cardNoteNoFee": "결제 수수료 없음",
     "letsGo": "출발!",
     "remainingAutoCharge": "잔액 {amount}은(는) {date}에 지금 사용하시는 결제 수단으로 자동 결제됩니다(신용카드인 경우 수수료 {rate} 추가, 체크카드는 수수료 없음).",
@@ -851,7 +851,15 @@
     "expiredMessage": "결제 링크는 24시간 동안 사용할 수 있습니다. 여행 예약 페이지에서 새 링크를 요청하시거나 다음 주소로 문의해 주세요:",
     "errorAlreadyPaid": "이 예약은 이미 결제되었습니다.",
     "errorExpired": "이 결제 링크는 만료되었습니다.",
-    "errorCheckoutFailed": "결제를 시작할 수 없습니다. 결제된 금액은 없습니다. 잠시 후 다시 시도하시거나 저희에게 연락해 주세요."
+    "errorCheckoutFailed": "결제를 시작할 수 없습니다. 결제된 금액은 없습니다. 잠시 후 다시 시도하시거나 저희에게 연락해 주세요.",
+    "balanceEyebrow": "잔금",
+    "remainingBalance": "잔금",
+    "missedFee": "이전 결제에서 청구되지 않은 카드 수수료",
+    "balanceCardNote": "신용카드는 잔금에 {rate} ({fee}) 추가, 체크카드·선불카드는 수수료 없음. 결제 전에 정확한 금액을 확인하실 수 있습니다.",
+    "balancePaidMessage": "감사합니다. 이 예약의 잔금 결제가 완료되었습니다. 확인 이메일이 곧 발송됩니다.",
+    "balanceExpiredTitle": "이 결제 링크는 더 이상 유효하지 않습니다",
+    "balanceExpiredMessage": "새 링크가 필요하시면 다음 주소로 문의해 주세요:",
+    "balanceUnavailable": "지금은 결제 정보를 불러올 수 없습니다. 결제된 금액은 없습니다. 잠시 후 페이지를 새로고침하시거나 문의해 주세요."
   },
   "cardPayment": {
     "intro": "신용카드는 {rate} 수수료가 추가되며, 체크카드와 선불카드는 수수료가 없습니다. 결제 전에 카드별 정확한 금액을 확인하실 수 있습니다.",
@@ -865,6 +873,7 @@
     "payment": "결제 금액",
     "fee": "신용카드 수수료 ({rate})",
     "noFee": "카드 수수료 없음",
+    "missedFee": "이전 결제에서 청구되지 않은 카드 수수료",
     "feeNoteCanada": "캐나다 발행 신용카드는 최대 {rate}입니다.",
     "feeNoteQuebec": "퀘벡 청구지 주소는 카드 수수료가 없습니다.",
     "total": "합계",

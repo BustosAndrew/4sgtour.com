@@ -817,7 +817,7 @@
     "packageCancelledMessage": "This package has been cancelled. If you have questions about it, please contact us.",
     "payByBank": "Bank transfer · {amount}",
     "payByCard": "Card · {amount}",
-    "cardFeeNote": "Credit card payments add a {rate} processing fee ({fee}), at most 2.4% for Canadian credit cards. Debit and prepaid cards and US bank transfers have no fee. You'll see the exact total before you pay.",
+    "cardFeeNote": "Credit card payments add a {rate} processing fee ({fee}). Debit and prepaid cards and US bank transfers have no fee. You'll see the exact total before you pay.",
     "cardFeeNoteNoFee": "No processing fee for card or US bank transfer payments."
   },
   "paymentSuccess": {
@@ -837,7 +837,7 @@
     "payByBank": "Pay by bank transfer · {amount}",
     "bankNote": "US bank account · no processing fee",
     "payByCard": "Pay by card · {amount}",
-    "cardNote": "Credit cards add {rate} ({fee}), at most 2.4% for Canadian cards; debit and prepaid cards have no fee. You'll see the exact total before you pay.",
+    "cardNote": "Credit cards add {rate} ({fee}); debit and prepaid cards have no fee. You'll see the exact total before you pay.",
     "cardNoteNoFee": "No processing fee",
     "letsGo": "Let's Go!",
     "remainingAutoCharge": "The remaining balance of {amount} will be charged automatically on {date} to the payment method you use now (plus the {rate} fee if that is a credit card; none for debit cards).",
@@ -851,7 +851,15 @@
     "expiredMessage": "Payment links can be used for 24 hours. You can request a new one from the trip’s booking page, or contact us at",
     "errorAlreadyPaid": "This booking has already been paid.",
     "errorExpired": "This payment link has expired.",
-    "errorCheckoutFailed": "We couldn't start the payment. Nothing was charged. Please try again in a moment, or contact us."
+    "errorCheckoutFailed": "We couldn't start the payment. Nothing was charged. Please try again in a moment, or contact us.",
+    "balanceEyebrow": "Remaining balance",
+    "remainingBalance": "Remaining balance",
+    "missedFee": "Card fee not charged on an earlier payment",
+    "balanceCardNote": "Credit cards add {rate} ({fee}) on the balance; debit and prepaid cards have no fee. You'll see the exact total before you pay.",
+    "balancePaidMessage": "Thank you — the remaining balance for this booking is paid. A confirmation email is on its way.",
+    "balanceExpiredTitle": "This payment link is no longer valid",
+    "balanceExpiredMessage": "Please contact us for a new link at",
+    "balanceUnavailable": "We couldn't load this payment right now. Nothing was charged — please refresh the page in a moment, or contact us."
   },
   "cardPayment": {
     "intro": "Credit cards add a {rate} fee; debit and prepaid cards have none. You'll see the exact total for your card before anything is charged.",
@@ -865,6 +873,7 @@
     "payment": "Payment",
     "fee": "Credit card fee ({rate})",
     "noFee": "No card fee",
+    "missedFee": "Card fee not charged on an earlier payment",
     "feeNoteCanada": "Canadian credit cards pay at most {rate}.",
     "feeNoteQuebec": "No card fee for a Québec billing address.",
     "total": "Total",

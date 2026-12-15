@@ -167,8 +167,10 @@ export async function startCardPayment(
         ...options.metadata,
         card_payment: 'true',
         payment_method: 'card',
-        // The fee charged, exact for this card — the webhook never adjusts it.
-        processing_fee: String(quote.feeCents / 100),
+        // The fees charged, exact for this card — the webhook never adjusts
+        // them: this card's fee, and a fee an earlier payment missed.
+        processing_fee: String((quote.feeCents + (quote.missedFeeCents || 0)) / 100),
+        ...(quote.missedFeeCents ? { missed_card_fee: String(quote.missedFeeCents / 100) } : {}),
         card_fee_percent: String(options.bookingFeePercent),
         card_fee_applied_percent: String(quote.feePercent),
         card_funding: quote.funding,

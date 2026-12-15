@@ -15,6 +15,11 @@ import { phoneForSms } from '@/lib/phone'
 import { cardFeeCents, formatFeePercent, toCardFeePercent } from '@/lib/booking-price'
 import { settleCardFee, withSettledFee } from '@/lib/stripe-card-fee'
 import { settleExtraCharge } from '@/lib/extra-charge'
+import {
+  failBalancePayment,
+  recordBalanceBankSession,
+  recordBalancePayment,
+} from '@/lib/balance-link-server'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2026-02-25.clover',
@@ -613,7 +618,25 @@ Payment Intent: ${paymentIntentId || 'n/a'}`,
  * 'processing', which the cron records without remaining_balance_charged_at —
  * this fills it in.
  */
+/**
+ * A balance payment link's payment (lib/balance-link-server.ts,
+ * metadata.type 'balance_payment'): checkout.session.completed for its bank
+ * transfer. Its card payments and the bank transfer's outcome arrive as
+ * payment_intent.* events, handled in handleBalanceChargeSucceeded / Failed.
+ */
+export async function handleBalanceLinkSession(session: Stripe.Checkout.Session) {
+  await recordBalanceBankSession(stripe, supabase, session)
+}
+
+export function isBalanceLinkPayment(object: { metadata?: Stripe.Metadata | null }): boolean {
+  return object.metadata?.type === 'balance_payment'
+}
+
 export async function handleBalanceChargeSucceeded(paymentIntent: Stripe.PaymentIntent) {
+  if (isBalanceLinkPayment(paymentIntent)) {
+    await recordBalancePayment(stripe, supabase, paymentIntent)
+    return
+  }
   // A missed card fee charged on its own (lib/extra-charge.ts): a bank debit
   // settling. Card ones are already recorded; this does nothing for them.
   if (paymentIntent.metadata?.type === 'extra_charge') {
@@ -675,6 +698,10 @@ Booking ID: ${booking.id}`,
  * retries, and tell the admin and the customer.
  */
 export async function handleBalanceChargeFailed(paymentIntent: Stripe.PaymentIntent) {
+  if (isBalanceLinkPayment(paymentIntent)) {
+    await failBalancePayment(supabase, paymentIntent)
+    return
+  }
   if (paymentIntent.metadata?.type === 'extra_charge') {
     await settleExtraCharge(supabase, paymentIntent, 'failed')
     return
