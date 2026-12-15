@@ -86,6 +86,9 @@ export default async function BalancePaymentPage({
   const bankCents = charge ? charge.balanceCents + charge.missedFeeCents : 0
   const feeCents = charge ? cardFeeCents(charge.balanceCents, charge.feePercent) : 0
   const rate = charge ? formatFeePercent(charge.feePercent) : ''
+  // Bank transfer, debit and prepaid cards pay no fee on the balance; a
+  // credit card pays the booking's fee on it. Both totals are shown up front.
+  const creditTotalCents = bankCents + feeCents
 
   const optionNote = (Icon: typeof CreditCard, note: string) => (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -147,6 +150,18 @@ export default async function BalancePaymentPage({
                   <dd className="text-right font-medium">{formatMoney(charge.missedFeeCents)}</dd>
                 </div>
               )}
+              {creditTotalCents > bankCents && (
+                <>
+                  <div className="flex justify-between gap-4 border-t border-border pt-2">
+                    <dt className="font-medium">{t('totalNonCredit')}</dt>
+                    <dd className="text-right text-lg font-bold">{formatMoney(bankCents)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <dt className="font-medium">{t('totalCredit', { rate })}</dt>
+                    <dd className="text-right text-lg font-bold">{formatMoney(creditTotalCents)}</dd>
+                  </div>
+                </>
+              )}
             </>
           )}
         </dl>
@@ -186,7 +201,11 @@ export default async function BalancePaymentPage({
               </form>
               <div className="space-y-2">
                 <CardPayOption
-                  label={t('payByCard', { amount: formatMoney(bankCents) })}
+                  label={
+                    creditTotalCents > bankCents
+                      ? t('payByCardSplit', { debit: formatMoney(bankCents), credit: formatMoney(creditTotalCents) })
+                      : t('payByCard', { amount: formatMoney(bankCents) })
+                  }
                   hoverText={t('letsGo')}
                   colors={{ start: '#6096BA', end: '#4a7a9e' }}
                   buttonClassName="w-full"
@@ -199,7 +218,13 @@ export default async function BalancePaymentPage({
                 />
                 {optionNote(
                   CreditCard,
-                  feeCents > 0 ? t('balanceCardNote', { fee: formatMoney(feeCents), rate }) : t('cardNoteNoFee'),
+                  feeCents > 0
+                    ? t('cardSplitNote', {
+                        debit: formatMoney(bankCents),
+                        credit: formatMoney(creditTotalCents),
+                        rate,
+                      })
+                    : t('cardNoteNoFee'),
                 )}
               </div>
               <p className="text-xs text-muted-foreground">{t('secureNote')}</p>

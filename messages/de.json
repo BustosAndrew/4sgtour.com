@@ -855,11 +855,14 @@
     "balanceEyebrow": "Restbetrag",
     "remainingBalance": "Restbetrag",
     "missedFee": "Bei einer früheren Zahlung nicht berechnete Kartengebühr",
-    "balanceCardNote": "Kreditkarten +{rate} ({fee}) auf den Restbetrag; Debit- und Prepaidkarten gebührenfrei. Sie sehen den genauen Betrag vor der Zahlung.",
     "balancePaidMessage": "Vielen Dank – der Restbetrag für diese Buchung ist bezahlt. Eine Bestätigung per E-Mail ist unterwegs.",
     "balanceExpiredTitle": "Dieser Zahlungslink ist nicht mehr gültig",
     "balanceExpiredMessage": "Für einen neuen Link kontaktieren Sie uns bitte unter",
-    "balanceUnavailable": "Die Zahlung kann gerade nicht geladen werden. Es wurde nichts belastet – bitte laden Sie die Seite gleich neu oder kontaktieren Sie uns."
+    "balanceUnavailable": "Die Zahlung kann gerade nicht geladen werden. Es wurde nichts belastet – bitte laden Sie die Seite gleich neu oder kontaktieren Sie uns.",
+    "totalNonCredit": "Gesamt per Banküberweisung oder Debitkarte",
+    "totalCredit": "Gesamt per Kreditkarte (inkl. {rate} Gebühr)",
+    "payByCardSplit": "Mit Karte zahlen · {debit} Debit / {credit} Kredit",
+    "cardSplitNote": "Debit- und Prepaidkarten: {debit}. Kreditkarten: {credit} inkl. {rate} Gebühr. Sie sehen den genauen Betrag für Ihre Karte vor der Zahlung."
   },
   "cardPayment": {
     "intro": "Für Kreditkarten fällt eine Gebühr von {rate} an, für Debit- und Prepaidkarten keine. Sie sehen den genauen Betrag für Ihre Karte, bevor etwas belastet wird.",

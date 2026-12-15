@@ -70,6 +70,9 @@ export default async function PaymentLinkPage({
   const feePercent = getBookingCardFeePercent(row.booking_details)
   const feeCents = cardFeeCents(paymentCents, feePercent)
   const rate = formatFeePercent(feePercent)
+  // Bank transfer, debit and prepaid cards pay no fee; a credit card pays
+  // the link's. Both totals are shown up front.
+  const creditTotalCents = paymentCents + feeCents
   const isFullPayment = !!row.remaining_balance_charged
   const remainingCents = toCents(Number(row.remaining_balance) || 0)
   const errorKey = errorCode ? ERROR_KEYS[errorCode] : undefined
@@ -134,6 +137,18 @@ export default async function PaymentLinkPage({
             </dt>
             <dd className="text-right text-lg font-bold">{formatMoney(paymentCents)}</dd>
           </div>
+          {stage === 'payable' && creditTotalCents > paymentCents && (
+            <>
+              <div className="flex justify-between gap-4 border-t border-border pt-2">
+                <dt className="font-medium">{t('totalNonCredit')}</dt>
+                <dd className="text-right text-lg font-bold">{formatMoney(paymentCents)}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="font-medium">{t('totalCredit', { rate })}</dt>
+                <dd className="text-right text-lg font-bold">{formatMoney(creditTotalCents)}</dd>
+              </div>
+            </>
+          )}
         </dl>
 
         <div className="mt-6 space-y-5">
@@ -166,7 +181,11 @@ export default async function PaymentLinkPage({
               </form>
               <div className="space-y-2">
                 <CardPayOption
-                  label={t('payByCard', { amount: formatMoney(paymentCents) })}
+                  label={
+                    creditTotalCents > paymentCents
+                      ? t('payByCardSplit', { debit: formatMoney(paymentCents), credit: formatMoney(creditTotalCents) })
+                      : t('payByCard', { amount: formatMoney(paymentCents) })
+                  }
                   hoverText={t('letsGo')}
                   colors={{ start: '#6096BA', end: '#4a7a9e' }}
                   buttonClassName="w-full"
@@ -180,7 +199,11 @@ export default async function PaymentLinkPage({
                 {optionNote(
                   CreditCard,
                   feeCents > 0
-                    ? t('cardNote', { fee: formatMoney(feeCents), rate })
+                    ? t('cardSplitNote', {
+                        debit: formatMoney(paymentCents),
+                        credit: formatMoney(creditTotalCents),
+                        rate,
+                      })
                     : t('cardNoteNoFee'),
                 )}
               </div>

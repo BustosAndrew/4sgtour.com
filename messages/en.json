@@ -855,11 +855,14 @@
     "balanceEyebrow": "Remaining balance",
     "remainingBalance": "Remaining balance",
     "missedFee": "Card fee not charged on an earlier payment",
-    "balanceCardNote": "Credit cards add {rate} ({fee}) on the balance; debit and prepaid cards have no fee. You'll see the exact total before you pay.",
     "balancePaidMessage": "Thank you — the remaining balance for this booking is paid. A confirmation email is on its way.",
     "balanceExpiredTitle": "This payment link is no longer valid",
     "balanceExpiredMessage": "Please contact us for a new link at",
-    "balanceUnavailable": "We couldn't load this payment right now. Nothing was charged — please refresh the page in a moment, or contact us."
+    "balanceUnavailable": "We couldn't load this payment right now. Nothing was charged — please refresh the page in a moment, or contact us.",
+    "totalNonCredit": "Total by bank transfer or debit card",
+    "totalCredit": "Total by credit card (incl. {rate} fee)",
+    "payByCardSplit": "Pay by card · {debit} debit / {credit} credit",
+    "cardSplitNote": "Debit and prepaid cards: {debit}. Credit cards: {credit}, including the {rate} fee. You'll see the exact total for your card before you pay."
   },
   "cardPayment": {
     "intro": "Credit cards add a {rate} fee; debit and prepaid cards have none. You'll see the exact total for your card before anything is charged.",
