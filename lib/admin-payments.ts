@@ -160,6 +160,12 @@ export interface AdminPayment {
   paidTowardTrip: number
   /** Card processing fees received on top (0 while pending) */
   cardFeesPaid: number
+  /**
+   * The booking's credit card fee (booking_details.card_fee_percent; 4% for
+   * rows from before it was recorded). Added on top of the remaining balance
+   * when it is charged to a credit card, so it is not in `remaining`.
+   */
+  cardFeePercent: number
   /** Everything received: paidTowardTrip + cardFeesPaid */
   totalReceived: number
   /** Submitted by bank but not settled yet (deposit or balance) */
@@ -275,6 +281,7 @@ export function toAdminPayment(row: any, now = Date.now()): AdminPayment {
     tripTotal,
     paidTowardTrip: paid,
     cardFeesPaid: fees,
+    cardFeePercent: getBookingCardFeePercent(row.booking_details),
     totalReceived: money(paid + fees),
     clearingAmount: clearing,
     remaining,

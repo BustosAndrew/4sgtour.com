@@ -391,6 +391,9 @@ function PaymentCard({
       : null
   const missedFee = missedFeeDollars(payment)
   const owed = payment.remaining + missedFee
+  // The remaining balance is shown before its own card fee, which is only
+  // known once it is charged (credit card or not).
+  const feeExcluded = payment.remaining > 0 && payment.cardFeePercent > 0
   // Charge now: the balance (plus any missed fee), or a missed fee alone on a
   // booking paid in full.
   const canChargeNow =
@@ -565,7 +568,7 @@ function PaymentCard({
               <dd className="font-semibold tabular-nums text-green-700">{money(payment.paidTowardTrip)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Remaining</dt>
+              <dt className="text-xs text-muted-foreground">Remaining{feeExcluded ? "*" : ""}</dt>
               <dd
                 className={`font-semibold tabular-nums ${owed > 0 ? "text-blue-700" : "text-muted-foreground"}`}
               >
@@ -578,6 +581,12 @@ function PaymentCard({
             <div className="bg-amber-400" style={{ width: `${clearingPercent}%` }} />
           </div>
           <div className="space-y-0.5 text-xs text-muted-foreground lg:text-right">
+            {feeExcluded && (
+              <div>
+                * Before the {payment.cardFeePercent}% credit card fee, added when the balance is charged to a
+                credit card (none for debit or bank)
+              </div>
+            )}
             {missedFee > 0 && (
               <div className="text-amber-700">
                 Remaining includes {money(missedFee)} card fee missed earlier
