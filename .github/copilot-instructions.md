@@ -155,6 +155,9 @@ The only intentional differences, which must never be "fixed" to match:
   deployments; one issuing surface is enough. Their `components/admin/admin-sidebar.tsx` is
   otherwise byte-identical — it just omits the API Access `<Link>` and the `KeyRound` /
   `usePathname` imports. Do not "restore" it.
+- the Pro-Recommended page (`/pro-recommended`), its admin question and the header's "Partners" item
+  (`nav.partners`), this repo only. The header also switches to the menu button below `xl` here
+  (`lg` on `.de`/`.at`), because five items don't fit
 - git remote / Vercel project
 
 Env vars are configured per Vercel project, not in code. Apart from the items above the three

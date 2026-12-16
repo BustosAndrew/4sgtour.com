@@ -50,11 +50,11 @@ export function SiteHeader({
     setMounted(true)
   }, [])
 
-  // Track desktop breakpoint (Tailwind lg = 1024px)
+  // Track desktop breakpoint (Tailwind xl = 1280px: the five nav items don't fit below it)
   useEffect(() => {
     if (!mounted) return
 
-    const mq = window.matchMedia('(min-width: 1024px)')
+    const mq = window.matchMedia('(min-width: 1280px)')
 
     const update = () => setIsDesktop(mq.matches)
     update()
@@ -99,12 +99,12 @@ export function SiteHeader({
 
   // Desktop text classes: forced routes stay dark, others use hover
   const desktopTextClass = forceWhiteHeaderRoutes
-    ? 'lg:text-[#735C38]'
-    : 'lg:text-white lg:group-hover:text-[#735C38]'
+    ? 'xl:text-[#735C38]'
+    : 'xl:text-white xl:group-hover:text-[#735C38]'
 
   const desktopTextHoverClass = forceWhiteHeaderRoutes
-    ? 'lg:hover:text-[#735C38]/70'
-    : 'lg:hover:text-[#735C38]/70'
+    ? 'xl:hover:text-[#735C38]/70'
+    : 'xl:hover:text-[#735C38]/70'
 
   // Header / desktop styles (can be forced by route)
   const headerBgClass = headerIsLight ? 'bg-white shadow-sm' : 'bg-transparent'
@@ -121,7 +121,7 @@ export function SiteHeader({
   // Desktop transparent/hover styles only when NOT forcing white
   const desktopBgClasses = forceWhiteHeaderRoutes
     ? ''
-    : 'lg:bg-transparent lg:shadow-none lg:hover:bg-white lg:hover:shadow-sm'
+    : 'xl:bg-transparent xl:shadow-none xl:hover:bg-white xl:hover:shadow-sm'
 
   const currentFlag = localeFlags[currentLocale]
   const currentName = localeNames[currentLocale]
@@ -130,19 +130,19 @@ export function SiteHeader({
     <header
       className={`group fixed top-0 left-0 right-0 z-[40] isolate w-full h-[100px] transition-colors duration-300 ${headerBgClass} ${desktopBgClasses} ${className}`}
     >
-      <div className="relative flex h-full w-full items-center justify-between px-6 sm:px-10 lg:px-16">
+      <div className="relative flex h-full w-full items-center justify-between px-6 sm:px-10 xl:px-16">
         {/* Logo */}
         <Link href="/" className="flex-shrink-0">
-          <div className="relative h-10 w-[180px] sm:h-11 sm:w-[200px] lg:h-18 lg:w-[260px]">
+          <div className="relative h-10 w-[180px] sm:h-11 sm:w-[200px] xl:h-18 xl:w-[260px]">
             <Image
               src="/images/logo.png"
               alt="4 Seasons Golf"
               fill
               className={`object-contain transition-opacity duration-300 ${
                 headerIsLight ? 'opacity-0' : 'opacity-100'
-              } ${forceWhiteHeaderRoutes ? 'lg:opacity-0' : 'lg:opacity-100 lg:group-hover:opacity-0'}`}
+              } ${forceWhiteHeaderRoutes ? 'xl:opacity-0' : 'xl:opacity-100 xl:group-hover:opacity-0'}`}
               priority
-              sizes="(min-width: 1024px) 260px, 200px"
+              sizes="(min-width: 1280px) 260px, 200px"
             />
             <Image
               src="/images/logo2.png"
@@ -150,14 +150,14 @@ export function SiteHeader({
               fill
               className={`object-contain transition-opacity duration-300 ${
                 headerIsLight ? 'opacity-100' : 'opacity-0'
-              } ${forceWhiteHeaderRoutes ? 'lg:opacity-100' : 'lg:opacity-0 lg:group-hover:opacity-100'}`}
-              sizes="(min-width: 1024px) 260px, 200px"
+              } ${forceWhiteHeaderRoutes ? 'xl:opacity-100' : 'xl:opacity-0 xl:group-hover:opacity-100'}`}
+              sizes="(min-width: 1280px) 260px, 200px"
             />
           </div>
         </Link>
 
         {/* Desktop Navigation - centered */}
-        <nav className="hidden lg:flex lg:absolute lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 items-center justify-center gap-6 xl:gap-10">
+        <nav className="hidden xl:flex xl:absolute xl:left-1/2 xl:top-1/2 xl:-translate-x-1/2 xl:-translate-y-1/2 items-center justify-center gap-5 min-[1440px]:gap-10">
           <Link
             href="/"
             className={`${textClass} ${desktopTextClass} text-base text-[14px] font-semibold ${textHoverClass} ${desktopTextHoverClass} transition-colors whitespace-nowrap uppercase`}
@@ -177,6 +177,12 @@ export function SiteHeader({
             {t('tournaments')}
           </Link>
           <Link
+            href="/pro-recommended"
+            className={`${textClass} ${desktopTextClass} text-base text-[14px] font-semibold ${textHoverClass} ${desktopTextHoverClass} transition-colors whitespace-nowrap uppercase`}
+          >
+            {t('partners')}
+          </Link>
+          <Link
             href="/contact"
             className={`${textClass} ${desktopTextClass} text-base text-[14px] font-semibold ${textHoverClass} ${desktopTextHoverClass} transition-colors whitespace-nowrap uppercase`}
           >
@@ -185,7 +191,7 @@ export function SiteHeader({
         </nav>
 
         {/* Desktop Right Section */}
-        <div className="hidden lg:flex items-center justify-end gap-4 xl:gap-6">
+        <div className="hidden xl:flex items-center justify-end gap-4 min-[1440px]:gap-6">
           {/* Trip Countdown */}
           {tripMessage && (
             <div
@@ -194,7 +200,7 @@ export function SiteHeader({
                   ? 'bg-[#735C38]/10 text-[#735C38]'
                   : forceWhiteHeaderRoutes
                     ? 'bg-[#735C38]/10 text-[#735C38]'
-                    : 'bg-white/15 text-white lg:group-hover:bg-[#735C38]/10 lg:group-hover:text-[#735C38]'
+                    : 'bg-white/15 text-white xl:group-hover:bg-[#735C38]/10 xl:group-hover:text-[#735C38]'
               }`}
               title={tripDateLabel || undefined}
             >
@@ -294,7 +300,7 @@ export function SiteHeader({
         {/* Mobile Menu Button (NOW strictly scroll-driven) */}
         <button
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="lg:hidden -mr-2"
+          className="xl:hidden -mr-2"
           aria-label={mobileMenuOpen ? t('close') : t('menu')}
           aria-expanded={mobileMenuOpen}
         >
@@ -318,7 +324,7 @@ export function SiteHeader({
     mounted && mobileMenuOpen
       ? createPortal(
           <div
-            className="lg:hidden fixed left-0 right-0 top-[100px] bottom-0 border-t border-black/10"
+            className="xl:hidden fixed left-0 right-0 top-[100px] bottom-0 border-t border-black/10"
             style={{
               backgroundColor: '#ffffff',
               zIndex: 99999,
@@ -366,6 +372,13 @@ export function SiteHeader({
                   onClick={() => setMobileMenuOpen(false)}
                 >
                   {t('tournaments')}
+                </Link>
+                <Link
+                  href="/pro-recommended"
+                  className="text-[#735C38] font-medium hover:bg-black/5 py-3 px-4 -mx-4 uppercase"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  {t('partners')}
                 </Link>
                 <Link
                   href="/contact"
