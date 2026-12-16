@@ -167,7 +167,7 @@ Everything else should stay byte-identical. Never "fix" these to match:
 | `images.unoptimized` in [next.config.js](next.config.js) | absent | `true` |
 | [vercel.json](vercel.json) (Vercel Cron) | present | **absent** — the cron routes exist but nothing schedules them |
 | Partner API (`/admin/api-access`, `/api/admin/api-keys`, `/api/v1/*`, `lib/api-keys.ts`, migrations `054`/`055`) | present | **absent** — and the API Access item is absent from their `admin-sidebar.tsx` too |
-| Pro-Recommended page (`/pro-recommended`, its homepage banner, the "Partners" item in `site-header.tsx` and its `nav.partners` message key, the trip-form question and admin label/filter, migrations `064`/`066`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09); but their destination listings carry the same `.is('pro_recommended_region', null)` filter, so listed trips are hidden on all three sites |
+| Pro-Recommended page (`/pro-recommended`, its homepage link, the "Partners" item in `site-header.tsx` and its `nav.partners` message key, the trip-form question and admin label/filter, migrations `064`/`066`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09); but their destination listings carry the same `.is('pro_recommended_region', null)` filter, so listed trips are hidden on all three sites |
 | `Sitemap:` line in [public/robots.txt](public/robots.txt) | `4sgtour.com` | each site's own domain |
 | git remote / Vercel project | `v0-golf` | `4sgtour-de`, `4sgtour-at` |
 
@@ -654,6 +654,9 @@ there, but the column has a CHECK constraint, so a new one needs a migration too
 - The partner feed (`/api/v1/trips/latest`) **does** include them, by the user's decision
   (2026-12-09) — don't add the filter there.
 - Admin → Courses labels listed trips ("Pro-Recommended · Europe") and has a Pro-Recommended filter.
+- The homepage links to it with one slim "Pro Picks" line under the hero
+  (`home.proRecommendedLink`). The large banner that was there was removed on 2026-12-15 after
+  feedback; don't bring it back.
 - The header's **Partners** item (between Tournaments and Contact, desktop and mobile menu; added
   2026-12-15, this repo only) links straight to it. With five items the desktop nav only fits from
   `xl` (1280 px), so this repo's header switches to the menu button below that; the `.de` / `.at`
