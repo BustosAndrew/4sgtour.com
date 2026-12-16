@@ -32,7 +32,10 @@ export function proRecommendedErrors(value: ProRecommendedValue): string[] {
     return ['Answer whether this trip is for the Pro-Recommended page']
   }
   if (value.listed && !value.region) {
-    return ['Choose the Pro-Recommended page section (Europe or Americas)']
+    const sections = PRO_RECOMMENDED_REGIONS.map(
+      (region) => PRO_RECOMMENDED_REGION_LABELS[region],
+    ).join(', ')
+    return [`Choose the Pro-Recommended page section (${sections})`]
   }
   return []
 }

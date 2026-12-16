@@ -53,7 +53,7 @@
     "ourPartners": "Unsere Partner",
     "proRecommendedLink": "Golfreisen empfohlen von Profigolferin Na Yeon Choi",
     "proRecommendedEyebrow": "Empfehlung vom Profi",
-    "proRecommendedDescription": "Von den Fairways Europas bis nach Amerika — Golfreisen, persönlich ausgewählt von LPGA-Siegerin Na Yeon Choi.",
+    "proRecommendedDescription": "Von den Fairways Europas bis nach Amerika und Asien — Golfreisen, persönlich ausgewählt von LPGA-Siegerin Na Yeon Choi.",
     "proRecommendedCta": "Reisen entdecken"
   },
   "stats": {
@@ -900,11 +900,12 @@
   },
   "proRecommended": {
     "title": "Golfreisen empfohlen von Profigolferin Na Yeon Choi",
-    "subtitle": "Ausgewählte Golfreisen in Europa und Amerika, persönlich zusammengestellt von LPGA-Siegerin Na Yeon Choi.",
+    "subtitle": "Ausgewählte Golfreisen in Europa, Amerika und Asien, persönlich zusammengestellt von LPGA-Siegerin Na Yeon Choi.",
     "aboutHeading": "Eine Nachricht von Na Yeon Choi",
     "aboutBody": "Platzhalter — hier erscheint eine Einführung von Na Yeon Choi, warum sie diese Plätze und Reisen empfiehlt.",
     "europe": "Europa",
     "americas": "Amerika",
+    "asia": "Asien",
     "categoryDescription": "Touren in dieser Region, persönlich ausgewählt von Na Yeon Choi.",
     "noToursYet": "In dieser Region sind noch keine Touren gelistet. Schauen Sie bald wieder vorbei.",
     "viewDetails": "Details ansehen",

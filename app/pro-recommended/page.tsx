@@ -8,6 +8,7 @@ import { CtaChevron } from '@/components/cta-chevron'
 import { getServerLocale, getServerTranslations } from '@/lib/i18n/server'
 import { getLocalizedField } from '@/lib/i18n/get-localized-field'
 import { createClient } from '@/lib/supabase/server'
+import { PRO_RECOMMENDED_REGIONS } from '@/lib/pro-recommended'
 import type { ProRecommendedRegion } from '@/lib/types/database'
 
 // "Golf Tours Recommended by Pro Golfer Na Yeon Choi".
@@ -45,12 +46,17 @@ function tripPrice(trip: ProTrip): number | null {
   return Number.isFinite(price) && price > 0 ? price : null
 }
 
-// The two categories admins will upload packages under. The images are
-// existing site photos standing in until each region has its own.
-const REGIONS = [
-  { key: 'europe', image: '/images/europ.png' },
-  { key: 'americas', image: '/images/na4.png' },
-] as const
+// Existing site photos standing in until each region has its own.
+const REGION_IMAGES: Record<ProRecommendedRegion, string> = {
+  europe: '/images/europ.png',
+  americas: '/images/na4.png',
+  asia: '/images/asia_2.jpg',
+}
+
+const REGIONS = PRO_RECOMMENDED_REGIONS.map((key) => ({
+  key,
+  image: REGION_IMAGES[key],
+}))
 
 export default async function ProRecommendedPage() {
   const t = await getServerTranslations('proRecommended')
@@ -166,12 +172,12 @@ export default async function ProRecommendedPage() {
           aria-label={t('jumpTo')}
           className="border-y border-[#735c38]/20 bg-[#fffff8]"
         >
-          <div className="container grid grid-cols-1 sm:grid-cols-2 sm:divide-x divide-y sm:divide-y-0 divide-[#735c38]/20">
+          <div className="container grid grid-cols-1 md:grid-cols-3 md:divide-x divide-y md:divide-y-0 divide-[#735c38]/20">
             {REGIONS.map((region, i) => (
               <a
                 key={region.key}
                 href={`#${region.key}`}
-                className="group flex items-center justify-between gap-6 px-2 sm:px-8 py-7 md:py-9 text-[#22333b] hover:text-[#735c38] transition-colors"
+                className="group flex items-center justify-between gap-4 px-2 md:px-5 lg:px-8 py-7 md:py-9 text-[#22333b] hover:text-[#735c38] transition-colors"
               >
                 <span className="flex items-baseline gap-4">
                   <span
@@ -181,7 +187,7 @@ export default async function ProRecommendedPage() {
                     {String(i + 1).padStart(2, '0')}
                   </span>
                   <span
-                    className="text-2xl md:text-3xl"
+                    className="text-2xl lg:text-3xl"
                     style={{ fontFamily: 'var(--font-display)' }}
                   >
                     {t(region.key)}

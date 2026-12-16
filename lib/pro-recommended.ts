@@ -1,14 +1,17 @@
 import type { ProRecommendedRegion } from '@/lib/types/database'
 
 /**
- * The Pro-Recommended page (/pro-recommended) lists trips in two sections.
- * A trip opts in on the first step of the trip create / edit forms, which
- * set trips.pro_recommended_region (migration 064; null = not listed).
+ * The Pro-Recommended page (/pro-recommended) lists trips in one section per
+ * region, in this order. A trip opts in on the first step of the trip create /
+ * edit forms, which set trips.pro_recommended_region (null = not listed). The
+ * column only accepts these values (migrations 064, 066), so a new region needs
+ * a migration, a label here and in messages/*.json, and an image on the page.
  */
 
 export const PRO_RECOMMENDED_REGIONS: ProRecommendedRegion[] = [
   'europe',
   'americas',
+  'asia',
 ]
 
 export const PRO_RECOMMENDED_REGION_LABELS: Record<
@@ -17,6 +20,7 @@ export const PRO_RECOMMENDED_REGION_LABELS: Record<
 > = {
   europe: 'Europe',
   americas: 'Americas',
+  asia: 'Asia',
 }
 
 export function isProRecommendedRegion(
@@ -36,6 +40,7 @@ export function suggestProRecommendedRegion(
   if (continent === 'North America' || continent === 'Latin America') {
     return 'americas'
   }
+  if (continent === 'Asia') return 'asia'
   return null
 }
 

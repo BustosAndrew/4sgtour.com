@@ -247,7 +247,7 @@ issue than a query bug.
 
 Numbered SQL files in `scripts/`, applied by hand in the Supabase SQL editor. No migration runner,
 no local Supabase. Numbers have collided historically — pick the next unused number, and don't
-assume ordering is total. `057` is the highest. `054`/`055` were applied on 2026-08-15;
+assume ordering is total. `066` is the highest. `054`/`055` were applied on 2026-08-15;
 `056`–`058` are applied (2026-11-16). `059` (tournament ticket inquiries, customer RLS) must run before the code that writes `inquiries.tournament_event_id` ships.
 `060` (booking cancellations: `trips.cancellation_schedule`, `stripe_bookings` cancellation/refund
 columns) must run before its code ships. `062` (`app_settings`, `trips.credit_card_fee_percent`)
@@ -260,6 +260,8 @@ the destination listings of all three sites hide them (the partner feed does not
 `trip_itinerary_days` table) must run before its code ships: the trip forms always send the new
 columns. They feed the tournament-style trip page (`components/trip-detail-view.tsx`); itinerary
 days are saved in place by id (`lib/trip-itinerary-server.ts`) so their translations survive.
+`066` (the Pro-Recommended page's third section: `trips.pro_recommended_region` also accepts
+`asia`, this repo only) must run before its code ships, or saving a trip under Asia fails.
 
 ### Partner API (this repo only)
 

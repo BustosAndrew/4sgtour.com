@@ -13,6 +13,7 @@ import { getServerTranslations, getServerLocale } from '@/lib/i18n/server'
 import { createClient } from '@/lib/supabase/server'
 import { getLocalizedField } from '@/lib/i18n/get-localized-field'
 import { getHomeVideos } from '@/lib/home-videos'
+import { PRO_RECOMMENDED_REGIONS } from '@/lib/pro-recommended'
 
 export default async function HomePage() {
   const t = await getServerTranslations('home')
@@ -131,7 +132,7 @@ export default async function HomePage() {
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 mb-10">
-                  {(['europe', 'americas'] as const).map((category) => (
+                  {PRO_RECOMMENDED_REGIONS.map((category) => (
                     <Link
                       key={category}
                       href={`/pro-recommended#${category}`}

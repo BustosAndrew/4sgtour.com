@@ -54,7 +54,7 @@ export interface Trip {
   credit_card_fee_percent: number
   /**
    * Section of the Pro-Recommended page the trip is listed in; null = not
-   * listed. Migration 064 (4sgtour.com only).
+   * listed. Migrations 064, 066 (4sgtour.com only).
    */
   pro_recommended_region: ProRecommendedRegion | null
   /**
@@ -84,7 +84,7 @@ export interface TripItineraryDay {
   updated_at: string
 }
 
-export type ProRecommendedRegion = 'europe' | 'americas'
+export type ProRecommendedRegion = 'europe' | 'americas' | 'asia'
 
 export interface TripImage {
   id: string

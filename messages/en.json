@@ -53,7 +53,7 @@
     "ourPartners": "Our Partners",
     "proRecommendedLink": "Golf Tours Recommended by Pro Golfer Na Yeon Choi",
     "proRecommendedEyebrow": "Pro's Picks",
-    "proRecommendedDescription": "From the fairways of Europe to the Americas — golf tours hand-picked by LPGA champion Na Yeon Choi.",
+    "proRecommendedDescription": "From the fairways of Europe to the Americas and Asia — golf tours hand-picked by LPGA champion Na Yeon Choi.",
     "proRecommendedCta": "Explore the Tours"
   },
   "stats": {
@@ -900,11 +900,12 @@
   },
   "proRecommended": {
     "title": "Golf Tours Recommended by Pro Golfer Na Yeon Choi",
-    "subtitle": "Hand-picked golf journeys in Europe and the Americas, chosen by LPGA champion Na Yeon Choi.",
+    "subtitle": "Hand-picked golf journeys in Europe, the Americas and Asia, chosen by LPGA champion Na Yeon Choi.",
     "aboutHeading": "A Message from Na Yeon Choi",
     "aboutBody": "Placeholder — an introduction from Na Yeon Choi about why she recommends these courses and tours will appear here.",
     "europe": "Europe",
     "americas": "Americas",
+    "asia": "Asia",
     "categoryDescription": "Tours in this region, hand-picked by Na Yeon Choi.",
     "noToursYet": "No tours are listed in this region yet. Check back soon.",
     "viewDetails": "View Details",

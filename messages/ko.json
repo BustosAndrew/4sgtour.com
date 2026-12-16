@@ -53,7 +53,7 @@
     "ourPartners": "파트너사",
     "proRecommendedLink": "최나연 프로가 추천하는 골프 투어",
     "proRecommendedEyebrow": "프로의 선택",
-    "proRecommendedDescription": "유럽에서 미주까지 — LPGA 챔피언 최나연 프로가 직접 고른 골프 투어를 만나보세요.",
+    "proRecommendedDescription": "유럽과 미주, 아시아까지 — LPGA 챔피언 최나연 프로가 직접 고른 골프 투어를 만나보세요.",
     "proRecommendedCta": "추천 투어 보기"
   },
   "stats": {
@@ -900,11 +900,12 @@
   },
   "proRecommended": {
     "title": "최나연 프로가 추천하는 골프 투어",
-    "subtitle": "LPGA 챔피언 최나연 프로가 직접 선정한 유럽 및 미주 골프 여행.",
+    "subtitle": "LPGA 챔피언 최나연 프로가 직접 선정한 유럽, 미주 및 아시아 골프 여행.",
     "aboutHeading": "최나연 프로의 메시지",
     "aboutBody": "준비 중 — 최나연 프로가 이 코스와 투어를 추천하는 이유에 대한 소개가 이곳에 표시됩니다.",
     "europe": "유럽",
     "americas": "미주",
+    "asia": "아시아",
     "categoryDescription": "최나연 프로가 직접 고른 이 지역의 투어입니다.",
     "noToursYet": "이 지역에 등록된 투어가 아직 없습니다. 곧 다시 확인해 주세요.",
     "viewDetails": "자세히 보기",

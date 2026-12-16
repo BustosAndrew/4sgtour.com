@@ -167,7 +167,7 @@ Everything else should stay byte-identical. Never "fix" these to match:
 | `images.unoptimized` in [next.config.js](next.config.js) | absent | `true` |
 | [vercel.json](vercel.json) (Vercel Cron) | present | **absent** — the cron routes exist but nothing schedules them |
 | Partner API (`/admin/api-access`, `/api/admin/api-keys`, `/api/v1/*`, `lib/api-keys.ts`, migrations `054`/`055`) | present | **absent** — and the API Access item is absent from their `admin-sidebar.tsx` too |
-| Pro-Recommended page (`/pro-recommended`, its homepage banner, the trip-form question and admin label/filter, migration `064`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09); but their destination listings carry the same `.is('pro_recommended_region', null)` filter, so listed trips are hidden on all three sites |
+| Pro-Recommended page (`/pro-recommended`, its homepage banner, the trip-form question and admin label/filter, migrations `064`/`066`) | present | **absent** — the trip-form question was made for this repo only (2026-12-09); but their destination listings carry the same `.is('pro_recommended_region', null)` filter, so listed trips are hidden on all three sites |
 | `Sitemap:` line in [public/robots.txt](public/robots.txt) | `4sgtour.com` | each site's own domain |
 | git remote / Vercel project | `v0-golf` | `4sgtour-de`, `4sgtour-at` |
 
@@ -638,13 +638,14 @@ stored in `home_videos` (migration `063`) and read with `getHomeVideos()`
 
 ### Pro-Recommended page (4sgtour.com only)
 
-`/pro-recommended` ("Golf Tours Recommended by Pro Golfer Na Yeon Choi") lists trips in two
-sections, Europe and Americas. A trip is listed by answering **"Is this trip for the
+`/pro-recommended` ("Golf Tours Recommended by Pro Golfer Na Yeon Choi") lists trips in three
+sections, Europe, Americas and Asia (Asia added 2026-12-15). A trip is listed by answering **"Is this trip for the
 Pro-Recommended page?"** on the first step of the trip create / edit forms
 ([components/admin/pro-recommended-field.tsx](components/admin/pro-recommended-field.tsx)) — a
 required question on new trips — which sets `trips.pro_recommended_region` (`europe` |
-`americas`, null = not listed; migration `064`, helpers in
-[lib/pro-recommended.ts](lib/pro-recommended.ts)).
+`americas` | `asia`, null = not listed; migrations `064` and `066`, helpers in
+[lib/pro-recommended.ts](lib/pro-recommended.ts)). The regions come from `PRO_RECOMMENDED_REGIONS`
+there, but the column has a CHECK constraint, so a new one needs a migration too.
 
 - Listed trips appear on the site **only** on that page (decided 2026-12-09): the destination
   listings filter `.is('pro_recommended_region', null)`. Their own page (`/trips/[slug]`, same UI
@@ -750,7 +751,9 @@ not a query bug.
 Numbered SQL files in [scripts/](scripts/), applied **by hand in the Supabase SQL editor** —
 there is no migration runner and no local Supabase instance. Numbers have collided historically
 (two `043_`, `044_`, `045_`, `046_`, `050_`, `052_` files exist), so pick the next unused number
-and don't assume ordering is total. `065` is the highest so far. `065`
+and don't assume ordering is total. `066` is the highest so far. `066`
+(`trips.pro_recommended_region` also accepts `asia`, this repo only) was written on 2026-12-15 and
+must run *before* its code ships: without it, saving a trip listed under Asia fails. `065`
 (`trips.overview_intro` / `trip_includes` / `trip_excludes` + `trip_itinerary_days`, see
 [Trip page layout](#trip-page-layout)) was written and applied on 2026-12-12; its code depends
 on it — the trip create / edit forms always send the new columns. `064`
