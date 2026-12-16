@@ -20,6 +20,7 @@ import { CHECKOUT_TTL_MS } from '@/lib/checkout-expiry'
 import type { PaymentAttemptInfo } from '@/lib/payment-attempt'
 import { cardFeeCents, getBookingCardFeePercent } from '@/lib/booking-price'
 import { toAdminBalanceLink, type AdminBalanceLink } from '@/lib/balance-link'
+import { readOutsidePayment, type OutsidePayment } from '@/lib/outside-payment'
 
 /**
  * A card fee an earlier payment missed, charged on its own to the saved
@@ -92,7 +93,10 @@ export function mayHaveMissedCardFee(row: any): boolean {
   const caughtUpCents = readExtraCharges(row.booking_details)
     .filter((c) => c.kind === 'missed_card_fee' && c.status !== 'failed')
     .reduce((sum, c) => sum + (Number(c.totalCents) || 0), 0)
-  const paidCents = Math.round(Number(row.total_paid || 0) * 100) - feesCents
+  // A balance paid outside Stripe never owed a card fee.
+  const outside = readOutsidePayment(row.booking_details)
+  const outsideCents = outside?.part === 'balance' ? Math.round(outside.amount * 100) : 0
+  const paidCents = Math.round(Number(row.total_paid || 0) * 100) - feesCents - outsideCents
   return feesCents + caughtUpCents < cardFeeCents(Math.max(0, paidCents), percent)
 }
 
@@ -201,6 +205,8 @@ export interface AdminPayment {
   missedCardFee: MissedCardFee | null
   /** The booking's balance payment link, if one was made (lib/balance-link.ts) */
   balanceLink: AdminBalanceLink | null
+  /** The trip price or its balance, marked paid by an admin (Complete payment) */
+  paidOutside: OutsidePayment | null
   /** The Stripe attempt id (cs_… / pi_… / paylink_…) */
   attemptId: string | null
 }
@@ -300,6 +306,7 @@ export function toAdminPayment(row: any, now = Date.now()): AdminPayment {
     extraCharges: readExtraCharges(row.booking_details),
     missedCardFee: null,
     balanceLink: toAdminBalanceLink(row.booking_details, row.site_url, now),
+    paidOutside: readOutsidePayment(row.booking_details),
     attemptId: row.stripe_checkout_session_id ?? null,
   }
 }

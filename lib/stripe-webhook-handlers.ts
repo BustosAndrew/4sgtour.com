@@ -20,6 +20,7 @@ import {
   recordBalanceBankSession,
   recordBalancePayment,
 } from '@/lib/balance-link-server'
+import type { OutsidePayment } from '@/lib/outside-payment'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: '2026-02-25.clover',
@@ -299,11 +300,13 @@ export async function handleCheckoutComplete(
 export async function handleCheckoutExpired(session: Stripe.Checkout.Session) {
   const sessionId = session.id
 
-  // Update booking status to expired
+  // Only a booking still waiting for this session: an admin completing a
+  // payment made another way closes the session, and that must not undo it.
   const { error } = await supabase
     .from('stripe_bookings')
     .update({ status: 'expired' })
     .eq('stripe_checkout_session_id', sessionId)
+    .eq('status', 'pending')
 
   if (error) {
     console.error('[v0] Error updating expired booking:', error)
@@ -855,6 +858,82 @@ function getPaymentLabel(metadata: Record<string, string>) {
   return `${metadata.deposit_percentage || '30'}% Deposit`
 }
 
+/**
+ * The booking confirmation for a payment made outside the site (Admin →
+ * Payments → Complete payment): the same email and text to the customer, and
+ * notice to the admin, as a payment made online.
+ */
+export async function sendOutsidePaymentConfirmation(
+  booking: any,
+  payment: OutsidePayment,
+) {
+  const details = booking.booking_details || {}
+  const tripTitle = details.trip_title || booking.trip_title || 'Golf Trip'
+  await sendBookingConfirmationEmails(
+    {
+      site_url: booking.site_url || '',
+      trip_title: tripTitle,
+      package_name: details.package_name || '',
+      user_id: booking.user_id || '',
+      customer_name: booking.customer_name || '',
+      customer_email: booking.customer_email || '',
+      customer_phone: booking.customer_phone || '',
+      start_date: details.start_date || booking.trip_start_date || '',
+      end_date: details.end_date || '',
+      room_type: details.room_type || '',
+      additional_requests: details.additional_requests || '',
+      is_guest: booking.user_id ? 'false' : 'true',
+      payment_type: 'full',
+      payment_method_label: payment.method || 'Paid directly to 4 Seasons Golf Tour',
+      paid_outside: 'true',
+    },
+    { amount_total: Math.round(payment.amount * 100) } as Stripe.Checkout.Session,
+    booking,
+  )
+}
+
+/**
+ * The receipt for a remaining balance paid outside the site (Complete
+ * payment on a booking with its deposit paid): to the customer and the admin.
+ */
+export async function sendOutsideBalanceConfirmation(
+  booking: any,
+  payment: OutsidePayment,
+  /** A card fee missed earlier that the payment also covered, in dollars */
+  missedFee: number,
+) {
+  const trip = booking.booking_details?.trip_title || booking.trip_title || 'your golf trip'
+  const lines = [
+    `- Remaining balance: $${payment.amount.toFixed(2)}`,
+    ...(missedFee > 0
+      ? [`- Card fee not charged on an earlier payment: $${missedFee.toFixed(2)}`]
+      : []),
+    `- Total paid: $${(payment.amount + missedFee).toFixed(2)}`,
+    `- Payment Method: ${payment.method || 'Paid directly to 4 Seasons Golf Tour'}`,
+  ].join('\n')
+  await sendSimpleEmails(booking.site_url, {
+    customerEmail: booking.customer_email,
+    customerSubject: `Payment Confirmed: Remaining Balance for ${trip}`,
+    customerText: `Dear ${booking.customer_name},
+
+We've received the remaining balance for ${trip}. Your trip is now fully paid — we look forward to seeing you soon.
+
+${lines}
+
+Best regards,
+4 Seasons Golf Tour Team`,
+    adminSubject: `Remaining Balance Paid: ${booking.customer_name} - ${trip}`,
+    adminText: `REMAINING BALANCE PAID (outside the site; marked as paid in Admin → Payments)
+
+Customer: ${booking.customer_name}
+Email: ${booking.customer_email}
+Trip: ${trip}
+Booking ID: ${booking.id}
+
+${lines}`,
+  })
+}
+
 async function sendBookingConfirmationEmails(
   metadata: Record<string, string>,
   session: Stripe.Checkout.Session,
@@ -882,11 +961,12 @@ async function sendBookingConfirmationEmails(
     .filter(Boolean)
     .join('\n')
   const paymentMethodLabel =
-    metadata.payment_method === 'ach'
+    metadata.payment_method_label ||
+    (metadata.payment_method === 'ach'
       ? 'Bank Transfer (ACH)'
       : metadata.payment_method === 'card'
         ? 'Credit/Debit Card'
-        : 'Online payment (card or bank)'
+        : 'Online payment (card or bank)')
   const nextSteps =
     metadata.payment_type === 'remainder' || metadata.payment_type === 'full'
       ? 'Your trip is now fully paid. Our team will be in touch to confirm the final details of your trip.'
@@ -996,8 +1076,11 @@ ${tripLines.replace(/^/gm, '- ')}
 Payment:
 - Amount Paid (${paymentLabel}): $${amountPaid}
 - Payment Method: ${paymentMethodLabel}
-- Stripe Session ID: ${session.id}
-- Payment Intent: ${session.payment_intent}
+${
+  metadata.paid_outside === 'true'
+    ? '- Paid outside the site; marked as paid in Admin → Payments'
+    : `- Stripe Session ID: ${session.id}\n- Payment Intent: ${session.payment_intent}`
+}
 
 ${metadata.additional_requests ? `Additional Requests:\n${metadata.additional_requests}\n` : ''}
 

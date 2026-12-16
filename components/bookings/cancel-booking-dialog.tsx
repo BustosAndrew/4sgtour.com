@@ -22,6 +22,7 @@ import {
   type CancellableBooking,
   type CancellationQuote,
 } from '@/lib/cancellation-policy'
+import { isPaidEntirelyOutside } from '@/lib/outside-payment'
 
 function formatMoney(amount: number) {
   return `$${Number(amount || 0).toFixed(2)}`
@@ -65,8 +66,11 @@ export function CancelBookingDialog({
     [open, booking.id, schedule],
   )
   const quote = serverQuote || localQuote
+  // No card was charged, so no card refund fee: bank, or paid outside Stripe.
   const paidByBank =
-    booking.payment_method === 'ach' || booking.payment_method === 'us_bank_account'
+    booking.payment_method === 'ach' ||
+    booking.payment_method === 'us_bank_account' ||
+    isPaidEntirelyOutside(booking.booking_details)
   const hasUnpaidBalance =
     !booking.remaining_balance_charged && Number(booking.remaining_balance || 0) > 0
 

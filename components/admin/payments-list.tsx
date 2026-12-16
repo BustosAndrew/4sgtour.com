@@ -34,6 +34,7 @@ import { todayUtc, type AdminPayment, type PaymentStage } from "@/lib/admin-paym
 import type { AdminBalanceLink } from "@/lib/balance-link"
 import { describeChargeError, type PaymentAttemptInfo } from "@/lib/payment-attempt"
 import type { BalanceChargeQuote } from "@/lib/balance-charge"
+import { OUTSIDE_PAYMENT_METHOD_MAX } from "@/lib/outside-payment"
 import { CardFeeSettings } from "@/components/admin/card-fee-settings"
 
 type Filter = "pending" | "balance_due" | "clearing" | "paid" | "all"
@@ -107,6 +108,7 @@ function formatDate(value: string | null) {
 }
 
 function methodLabel(payment: AdminPayment) {
+  if (payment.paidOutside?.part === "full") return payment.paidOutside.method || "Paid outside the site"
   if (payment.isSmsLink && payment.paymentMethod === "sms_link") return "SMS link (method not chosen yet)"
   switch (payment.paymentMethod) {
     case "card":
@@ -168,6 +170,7 @@ export function PaymentsList() {
   const [chargeTarget, setChargeTarget] = useState<AdminPayment | null>(null)
   const [linkTarget, setLinkTarget] = useState<AdminPayment | null>(null)
   const [recordTarget, setRecordTarget] = useState<AdminPayment | null>(null)
+  const [completeTarget, setCompleteTarget] = useState<AdminPayment | null>(null)
   const [balanceLinkTarget, setBalanceLinkTarget] = useState<AdminPayment | null>(null)
 
   const load = async () => {
@@ -308,6 +311,7 @@ export function PaymentsList() {
               onChargeNow={() => setChargeTarget(payment)}
               onSendLink={() => setLinkTarget(payment)}
               onRecord={() => setRecordTarget(payment)}
+              onComplete={() => setCompleteTarget(payment)}
               onBalanceLink={() => setBalanceLinkTarget(payment)}
             />
           ))
@@ -327,6 +331,12 @@ export function PaymentsList() {
         payment={recordTarget}
         onClose={() => setRecordTarget(null)}
         onRecorded={() => load()}
+      />
+
+      <CompletePaymentDialog
+        payment={completeTarget}
+        onClose={() => setCompleteTarget(null)}
+        onCompleted={replace}
       />
 
       <PaymentLinkDialog
@@ -383,6 +393,7 @@ function PaymentCard({
   onChargeNow,
   onSendLink,
   onRecord,
+  onComplete,
   onBalanceLink,
 }: {
   payment: AdminPayment
@@ -391,6 +402,7 @@ function PaymentCard({
   onChargeNow: () => void
   onSendLink: () => void
   onRecord: () => void
+  onComplete: () => void
   onBalanceLink: () => void
 }) {
   const badge = STAGE_BADGE[payment.stage]
@@ -480,6 +492,19 @@ function PaymentCard({
                 was never confirmed here, so it isn&apos;t in Inquiries or the customer&apos;s My Bookings.
                 Look it up in Stripe (Payments, search {payment.customerEmail}) and check the webhook
                 endpoint&apos;s delivery log.
+              </span>
+            </div>
+          )}
+
+          {payment.paidOutside && (
+            <div className="flex items-start gap-2 text-sm">
+              <CheckCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-green-700" />
+              <span>
+                {payment.paidOutside.part === "full"
+                  ? "Paid outside the site"
+                  : `Balance of ${money(payment.paidOutside.amount)} paid outside the site${payment.paidOutside.method ? ` (${payment.paidOutside.method})` : ""}`}
+                , marked as paid by an admin on {formatDate(payment.paidOutside.at)}. It isn&apos;t in Stripe, so
+                refunding it has to be done by hand.
               </span>
             </div>
           )}
@@ -663,6 +688,12 @@ function PaymentCard({
               >
                 <Send className="mr-2 h-4 w-4" />
                 Retry — send new payment link
+              </Button>
+            )}
+            {((pending && !paidInStripe) || payment.stage === "balance_due") && (
+              <Button variant="outline" size="sm" onClick={onComplete}>
+                <CheckCircle className="mr-2 h-4 w-4" />
+                Complete payment
               </Button>
             )}
             {packageUrl && <CopyButton text={packageUrl} label="Copy package page link" />}
@@ -1052,6 +1083,191 @@ function BalanceLinkDialog({
               <Link2 className="mr-2 h-4 w-4" />
               {working === "create" ? "Making..." : "Make link"}
             </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * Completes a payment the customer made another way — a wire, cash, a check
+ * (POST /api/admin/bookings/[id]/complete-payment). Always everything still
+ * owed: the whole trip price of a pending checkout (even one for a deposit),
+ * or the remaining balance of a booking with its deposit paid.
+ */
+function CompletePaymentDialog({
+  payment,
+  onClose,
+  onCompleted,
+}: {
+  payment: AdminPayment | null
+  onClose: () => void
+  onCompleted: (updated: AdminPayment) => void
+}) {
+  const [method, setMethod] = useState("")
+  const [notify, setNotify] = useState(true)
+  const [includeFee, setIncludeFee] = useState(true)
+  const [working, setWorking] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<{ notified: boolean } | null>(null)
+
+  useEffect(() => {
+    setMethod("")
+    setNotify(true)
+    setIncludeFee(true)
+    setWorking(false)
+    setError(null)
+    setDone(null)
+  }, [payment?.id])
+
+  // After completing, `payment` is still the row as it was when opened.
+  const balance = payment?.stage === "balance_due"
+  const missedFee = payment && balance ? missedFeeDollars(payment) : 0
+  const amount = payment ? (balance ? payment.remaining : payment.tripTotal) + (includeFee ? missedFee : 0) : 0
+  const total = money(amount)
+
+  const complete = async () => {
+    if (!payment) return
+    setWorking(true)
+    setError(null)
+    try {
+      const response = await fetch(`/api/admin/bookings/${payment.id}/complete-payment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          method,
+          notifyCustomer: notify,
+          includeMissedFee: missedFee > 0 && includeFee,
+          confirmTotalCents: Math.round(amount * 100),
+        }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.payment) throw new Error(data.error || "Could not complete the payment.")
+      setDone({ notified: !!data.notified })
+      onCompleted(data.payment)
+    } catch (e: any) {
+      setError(e?.message || "Could not complete the payment.")
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <Dialog open={!!payment} onOpenChange={(open) => !open && !working && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{done ? "Payment completed" : "Complete payment"}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-3 text-sm">
+              <p>
+                <span className="font-medium text-foreground">{payment?.customerName}</span> —{" "}
+                <span className="font-medium text-foreground">{payment?.tripTitle}</span>
+              </p>
+              {done ? (
+                <>
+                  <p>
+                    {balance
+                      ? `The remaining balance is recorded as paid (${total}). The booking now shows under Paid in full, and the saved card will not be charged.`
+                      : `The booking is confirmed with ${total} paid, nothing left to collect. It now shows under Paid in full, in Inquiries and in the customer's My Bookings.`}
+                  </p>
+                  {notify && !done.notified && (
+                    <p className="text-amber-700">
+                      The confirmation could not be sent, so let the customer know yourself.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p>
+                    Use this when the customer has already paid you another way (wire, cash, check…). It marks the{" "}
+                    <span className="font-medium text-foreground">
+                      {balance ? `whole remaining balance of ${money(payment?.remaining ?? 0)}` : `full trip price of ${total}`}
+                    </span>{" "}
+                    as paid{balance ? "" : " and confirms the booking"}. Nothing is charged.
+                  </p>
+                  {missedFee > 0 && (
+                    <label className="flex items-start gap-2 text-foreground">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={includeFee}
+                        disabled={working}
+                        onChange={(e) => setIncludeFee(e.target.checked)}
+                      />
+                      <span>
+                        They also paid the {money(missedFee)} card fee missed earlier
+                        <span className="block text-xs text-muted-foreground">
+                          Untick if they paid only the balance; the fee then stays owed.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  {payment && !balance && !isFullPaymentAttempt(payment) && (
+                    <p className="text-amber-700">
+                      This checkout was only for the {money(payment.paymentAmount)} deposit. Completing it records the
+                      whole {total}, so the remaining balance will not be charged or asked for.
+                    </p>
+                  )}
+                  <p>
+                    {balance
+                      ? "The automatic charge and reminders stop, and any balance payment link stops working, so they can't pay twice."
+                      : "The open checkout or payment link is closed, so they can't pay twice."}{" "}
+                    Because the money isn&apos;t in Stripe, refunding it would have to be done by hand.
+                  </p>
+                  <div className="space-y-1">
+                    <Label htmlFor="complete-method" className="text-foreground">
+                      How it was paid (optional)
+                    </Label>
+                    <Input
+                      id="complete-method"
+                      value={method}
+                      maxLength={OUTSIDE_PAYMENT_METHOD_MAX}
+                      disabled={working}
+                      onChange={(e) => setMethod(e.target.value)}
+                      placeholder="e.g. Wire transfer, Dec 15"
+                    />
+                    <p className="text-xs">The customer can see this.</p>
+                  </div>
+                  <label className="flex items-start gap-2 text-foreground">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={notify}
+                      disabled={working}
+                      onChange={(e) => setNotify(e.target.checked)}
+                    />
+                    <span>
+                      {balance ? "Send the payment confirmation" : "Send the booking confirmation"}
+                      <span className="block text-xs text-muted-foreground">
+                        By email to {payment?.customerEmail}
+                        {payment?.customerPhone && !balance ? ` and text to ${payment.customerPhone}` : ""}, with a copy to you.
+                      </span>
+                    </span>
+                  </label>
+                </>
+              )}
+              {error && <p className="text-red-600">{error}</p>}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2 sm:gap-0">
+          {done ? (
+            <Button onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose} disabled={working}>
+                Back
+              </Button>
+              <Button
+                onClick={complete}
+                disabled={working}
+                className="bg-green-700 text-white hover:bg-green-700/90"
+              >
+                <CheckCircle className="mr-2 h-4 w-4" />
+                {working ? "Completing..." : `Mark ${total} as paid`}
+              </Button>
+            </>
           )}
         </DialogFooter>
       </DialogContent>

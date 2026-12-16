@@ -161,8 +161,9 @@ export function paymentLinkCharge(row: PaymentLinkRow) {
  * payment attempt (a Checkout Session or a card PaymentIntent): the webhook
  * confirms the booking, and converts the inquiry, by that id.
  *
- * Returns false — and changes nothing — if an admin cancelled the link
- * meanwhile (Admin → Payments); the caller must then close the attempt.
+ * Returns false — and changes nothing — if an admin cancelled the link or
+ * marked it paid meanwhile (Admin → Payments); the caller must then close the
+ * attempt.
  */
 export async function pointPaymentLinkAt(
   row: PaymentLinkRow,
@@ -181,6 +182,8 @@ export async function pointPaymentLinkAt(
       updated_at: new Date().toISOString(),
     })
     .eq('id', row.id)
+    // Never reopen a booking confirmed meanwhile (Complete payment).
+    .in('status', ['pending', 'expired'])
     .is('booking_details->>admin_cancelled_at', null)
     .select('id')
   if (bookingError) throw bookingError

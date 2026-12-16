@@ -436,6 +436,22 @@ routes invoke it after writing a row so `_ko`/`_de` columns are filled in the ba
   copy. Custom packages get *Copy package page link* instead — `/package/[id]` is always payable.
   Found on 2026-12-14: the webhook had received nothing since 2026-11-23, so check the endpoint
   is subscribed to the `payment_intent.*` events — card-form payments are recorded only from them.
+- **Complete payment** (2026-12-16, Admin → Payments): the customer paid another way (wire, cash,
+  check). `POST /api/admin/bookings/[id]/complete-payment` charges nothing and always means
+  everything still owed was paid: on a **pending** row the whole trip price (even if the checkout
+  was for a deposit), on a **balance due** row the remaining balance, plus a missed card fee if the
+  admin leaves that ticked (kept in `extra_charges`, not in the trip price). It first closes what
+  the customer could still pay online (refused if Stripe says it was paid) and refuses if the
+  amount differs from what the admin saw (`confirmTotalCents`).
+  - Recorded in `booking_details.paid_outside` ([lib/outside-payment.ts](lib/outside-payment.ts)):
+    `part: 'full'` (then `payment_method = null`, nothing in Stripe) or `'balance'` (the deposit is
+    still in Stripe). The admin chooses whether the customer is sent a confirmation.
+  - Refunds: Stripe can only return what it took, so the refund route splits the amount into a
+    Stripe part and `byHand`; the 8% card refund fee applies to the Stripe part only.
+  - Closing a session fires `checkout.session.expired`, so `handleCheckoutExpired()` and
+    `pointPaymentLinkAt()` must only ever touch unpaid rows — don't drop their status filters. The
+    charge cron re-reads each booking right before charging it, so a balance completed while the
+    run is going is skipped.
 - **Missed card fees** (2026-12-14). A payment made by credit card without the booking's fee
   (SMS links paid before the fee existed, 2026-11-19) leaves that fee owed.
   [lib/extra-charge.ts](lib/extra-charge.ts) `findMissedCardFee()` reads each payment already
@@ -709,7 +725,7 @@ Admin: `/admin`, `/admin/api-access`, `/admin/trips/new`, `/admin/trips/[id]`,
 API: `/api/admin/*` (trips, tournaments, inquiries, messages, custom-booking,
 translate-*, api-keys, payments, bookings/[id]/refund, bookings/[id]/cancel-pending,
 bookings/[id]/schedule, bookings/[id]/charge-balance, bookings/[id]/payment-link,
-bookings/[id]/record-payment, bookings/[id]/balance-link, settings/card-fee,
+bookings/[id]/record-payment, bookings/[id]/complete-payment, bookings/[id]/balance-link, settings/card-fee,
 home-videos), `/api/inquiry`, `/api/messages`,
 `/api/tournament-tickets`, `/api/upload`, `/api/translate`, `/api/translate/batch`,
 `/api/stripe/webhook`, `/api/cron/*`, `/api/pay/[id]/checkout` and `/api/pay/[id]/card`

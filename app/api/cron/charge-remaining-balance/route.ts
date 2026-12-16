@@ -99,6 +99,21 @@ export async function GET(request: Request) {
           continue
         }
 
+        // The list was read before any of these charges: skip a balance paid
+        // since (the customer's balance link, or an admin's Complete payment).
+        const { data: stillDue, error: dueError } = await supabase
+          .from('stripe_bookings')
+          .select('id')
+          .eq('id', booking.id)
+          .eq('status', 'confirmed')
+          .eq('remaining_balance_charged', false)
+          .maybeSingle()
+        if (dueError) throw dueError
+        if (!stillDue) {
+          console.log(`[v0] Skipping booking ${booking.id} - its balance is no longer due`)
+          continue
+        }
+
         // The balance, plus the fee the booking was made with (the trip's at
         // the time) only when the saved method is a credit card. Charged and
         // recorded by the same code, under the same idempotency key, as an

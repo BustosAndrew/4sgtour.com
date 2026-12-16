@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { CARD_REFUND_FEE_PERCENT } from "@/lib/cancellation-policy"
+import type { OutsidePayment } from "@/lib/outside-payment"
 
 interface RefundQuote {
   cancelledBy: "customer" | "admin" | null
@@ -23,6 +24,9 @@ interface RefundQuote {
   paidTowardTrip: number
   fee: number
   policyRefundDue: number
+  /** Paid outside Stripe (Complete payment): that part can't be refunded here */
+  paidOutside: OutsidePayment | null
+  byHand: { policy: number; full: number } | null
   cardFee: number
   paidByCard: boolean
   policyRefund: number
@@ -81,7 +85,7 @@ export function RefundDialog({
         setQuote(data.quote)
         // A customer cancellation defaults to the policy refund; one the
         // team made (e.g. too few participants) defaults to a full refund.
-        setOption(data.quote.cancelledBy === "admin" ? "full" : "policy")
+        setOption(data.quote.paidOutside?.part === "full" ? "none" : data.quote.cancelledBy === "admin" ? "full" : "policy")
         setCustomAmount(String(data.quote.policyRefund.toFixed(2)))
       })
       .catch(() => !cancelled && setError("Couldn't load the refund details."))
@@ -134,6 +138,7 @@ export function RefundDialog({
           label: `Policy refund — ${money(quote.policyRefund)}`,
           detail:
             `${money(quote.paidTowardTrip)} paid − ${quote.feePercent}% fee (${money(quote.fee)})` +
+            (quote.byHand && quote.byHand.policy > 0 ? ` − ${money(quote.byHand.policy)} you return yourself` : "") +
             (quote.cardFee > 0
               ? ` − ${CARD_REFUND_FEE_PERCENT}% card fee (${money(quote.cardFee)})`
               : ""),
@@ -142,7 +147,7 @@ export function RefundDialog({
           value: "full",
           label: `Full refund — ${money(quote.fullRefund)}`,
           detail:
-            "Everything paid toward the trip, no fees. Use when the company cancels (e.g. too few participants).",
+            `Everything paid ${quote.byHand ? "through Stripe " : ""}toward the trip, no fees. Use when the company cancels (e.g. too few participants).`,
         },
         {
           value: "custom",
@@ -188,12 +193,16 @@ export function RefundDialog({
               </div>
               <div>
                 Paid toward trip: <span className="font-medium">{money(quote.paidTowardTrip)}</span>{" "}
-                · Paid by {quote.paidByCard ? "card" : "bank transfer"}
+                ·{" "}
+                {quote.paidOutside?.part !== "full" && `Paid by ${quote.paidByCard ? "card" : "bank transfer"}`}
+                {quote.paidOutside?.part === "balance" && ", then "}
+                {quote.paidOutside &&
+                  `${money(quote.paidOutside.amount)} paid outside the site${quote.paidOutside.method ? ` (${quote.paidOutside.method})` : ""}`}
               </div>
             </div>
 
             <div className="space-y-2">
-              {options.map((choice) => (
+              {options.filter((choice) => quote.paidOutside?.part !== "full" || choice.value === "none").map((choice) => (
                 <label
                   key={choice.value}
                   className={`flex cursor-pointer gap-3 rounded-md border p-3 ${
@@ -232,6 +241,13 @@ export function RefundDialog({
               ))}
             </div>
 
+            {quote.paidOutside && quote.byHand && (
+              <p className="text-xs text-amber-700">
+                {quote.paidOutside.part === "full"
+                  ? `This booking wasn't paid through Stripe, so it can't be refunded from here. Return the money the way it was paid (${money(quote.byHand.policy)} under the policy, ${money(quote.byHand.full)} for a full refund), then close this.`
+                  : `The amounts above are only what goes back through Stripe. The balance was paid outside the site, so you also return ${money(quote.byHand.policy)} yourself for a policy refund, or ${money(quote.byHand.full)} for a full refund. The refund email to the customer mentions only the Stripe part.`}
+              </p>
+            )}
             {quote.maxRefundable < quote.fullRefund && (
               <p className="text-xs text-amber-700">
                 Stripe can only refund {money(quote.maxRefundable)} on this booking — some of it may

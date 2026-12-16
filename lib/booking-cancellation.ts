@@ -8,6 +8,7 @@ import {
   type CancellableBooking,
   type CancellationQuote,
 } from '@/lib/cancellation-policy'
+import { isPaidEntirelyOutside } from '@/lib/outside-payment'
 import { getAdminEmail, getFromEmail, getSupportEmail } from '@/lib/site-email'
 import { getSiteUrl } from '@/lib/site-url'
 
@@ -122,8 +123,11 @@ export async function sendCancellationRequestedEmails(
   const packageName = booking.booking_details?.package_name
     ? `\nPackage: ${booking.booking_details.package_name}`
     : ''
+  // No card was charged, so no card refund fee: bank, or paid outside Stripe.
   const paidByBank =
-    booking.payment_method === 'ach' || booking.payment_method === 'us_bank_account'
+    booking.payment_method === 'ach' ||
+    booking.payment_method === 'us_bank_account' ||
+    isPaidEntirelyOutside(booking.booking_details)
 
   const customerText = `
 Dear ${booking.customer_name},

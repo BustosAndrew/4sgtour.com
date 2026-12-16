@@ -13,6 +13,7 @@ import {
   toCancellationSchedule,
 } from '@/lib/cancellation-policy'
 import { sendRefundIssuedEmail } from '@/lib/booking-cancellation'
+import { readOutsidePayment } from '@/lib/outside-payment'
 
 /**
  * Refunds for cancelled bookings — admin only.
@@ -112,7 +113,13 @@ async function buildQuote(booking: any) {
   feePercent = Number(feePercent)
   const fee = Math.round((tripTotal || paid) * feePercent) / 100
   const policyRefundDue = Math.max(0, Math.round((paid - fee) * 100) / 100)
-  const cardFee = cardRefundFee(policyRefundDue, {
+  // Money paid outside Stripe is returned by hand; only the rest can be
+  // refunded here, and only that part can owe a card refund fee.
+  const outside = readOutsidePayment(booking.booking_details)
+  const paidInStripe = outside ? Math.max(0, paid - outside.amount) : paid
+  const viaStripe = (amount: number) =>
+    outside ? Math.min(toCents(amount), toCents(paidInStripe), maxRefundableCents) / 100 : amount
+  const cardFee = cardRefundFee(viaStripe(policyRefundDue), {
     paidByCard,
     paidAt: booking.created_at,
   })
@@ -130,9 +137,17 @@ async function buildQuote(booking: any) {
     policyRefundDue,
     cardFee,
     paidByCard,
-    policyRefund: cap(policyRefundDue - cardFee),
-    fullRefund: cap(paid),
+    policyRefund: cap(viaStripe(policyRefundDue) - cardFee),
+    fullRefund: cap(viaStripe(paid)),
     maxRefundable: maxRefundableCents / 100,
+    paidOutside: outside,
+    /** What the admin has to return themselves, for each choice */
+    byHand: outside
+      ? {
+          policy: (toCents(policyRefundDue) - toCents(viaStripe(policyRefundDue))) / 100,
+          full: (toCents(paid) - toCents(viaStripe(paid))) / 100,
+        }
+      : null,
     charges,
   }
 }
