@@ -44,6 +44,7 @@ export function SiteHeader({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [isScrolled, setIsScrolled] = useState(false)
+  const [isSubnavDocked, setIsSubnavDocked] = useState(false)
   const [isDesktop, setIsDesktop] = useState(false)
 
   useEffect(() => {
@@ -74,11 +75,23 @@ export function SiteHeader({
 
     const update = () => {
       setIsScrolled(window.scrollY > 8)
+
+      // A sticky links bar (the trip page's) marks itself with
+      // data-sticky-subnav; it docks at the header's 100px height. Zero
+      // height means it's hidden at this screen size.
+      const subnav = document
+        .querySelector('[data-sticky-subnav]')
+        ?.getBoundingClientRect()
+      setIsSubnavDocked(!!subnav && subnav.height > 0 && subnav.top <= 101)
     }
 
     update()
     window.addEventListener('scroll', update, { passive: true })
-    return () => window.removeEventListener('scroll', update)
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
   }, [mounted])
 
   const handleLanguageChange = (locale: Locale) => {
@@ -94,15 +107,19 @@ export function SiteHeader({
     pathname.startsWith('/tournaments') ||
     pathname.startsWith('/contact')
 
+  // ...and wherever a page's own links bar is docked under the header, or the
+  // page would show through the header above it
+  const forceWhiteHeader = forceWhiteHeaderRoutes || isSubnavDocked
+
   // This drives header styling
-  const headerIsLight = isScrolled || forceWhiteHeaderRoutes
+  const headerIsLight = isScrolled || forceWhiteHeader
 
   // Desktop text classes: forced routes stay dark, others use hover
-  const desktopTextClass = forceWhiteHeaderRoutes
+  const desktopTextClass = forceWhiteHeader
     ? 'xl:text-[#735C38]'
     : 'xl:text-white xl:group-hover:text-[#735C38]'
 
-  const desktopTextHoverClass = forceWhiteHeaderRoutes
+  const desktopTextHoverClass = forceWhiteHeader
     ? 'xl:hover:text-[#735C38]/70'
     : 'xl:hover:text-[#735C38]/70'
 
@@ -119,7 +136,7 @@ export function SiteHeader({
   const mobilePillTextClass = isScrolled ? 'text-[#735C38]' : 'text-white'
 
   // Desktop transparent/hover styles only when NOT forcing white
-  const desktopBgClasses = forceWhiteHeaderRoutes
+  const desktopBgClasses = forceWhiteHeader
     ? ''
     : 'xl:bg-transparent xl:shadow-none xl:hover:bg-white xl:hover:shadow-sm'
 
@@ -140,7 +157,7 @@ export function SiteHeader({
               fill
               className={`object-contain transition-opacity duration-300 ${
                 headerIsLight ? 'opacity-0' : 'opacity-100'
-              } ${forceWhiteHeaderRoutes ? 'xl:opacity-0' : 'xl:opacity-100 xl:group-hover:opacity-0'}`}
+              } ${forceWhiteHeader ? 'xl:opacity-0' : 'xl:opacity-100 xl:group-hover:opacity-0'}`}
               priority
               sizes="(min-width: 1280px) 260px, 200px"
             />
@@ -150,7 +167,7 @@ export function SiteHeader({
               fill
               className={`object-contain transition-opacity duration-300 ${
                 headerIsLight ? 'opacity-100' : 'opacity-0'
-              } ${forceWhiteHeaderRoutes ? 'xl:opacity-100' : 'xl:opacity-0 xl:group-hover:opacity-100'}`}
+              } ${forceWhiteHeader ? 'xl:opacity-100' : 'xl:opacity-0 xl:group-hover:opacity-100'}`}
               sizes="(min-width: 1280px) 260px, 200px"
             />
           </div>
@@ -198,7 +215,7 @@ export function SiteHeader({
               className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-colors duration-300 ${
                 isScrolled
                   ? 'bg-[#735C38]/10 text-[#735C38]'
-                  : forceWhiteHeaderRoutes
+                  : forceWhiteHeader
                     ? 'bg-[#735C38]/10 text-[#735C38]'
                     : 'bg-white/15 text-white xl:group-hover:bg-[#735C38]/10 xl:group-hover:text-[#735C38]'
               }`}

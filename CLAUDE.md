@@ -601,10 +601,17 @@ server. Change fee tiers there and in the Terms copy together.
 
 `/trips/[slug]` ([components/trip-detail-view.tsx](components/trip-detail-view.tsx)) follows the
 tournament event page's layout (decided 2026-12-12, after feedback that the old overview looked
-too basic): hero, an "On This Page" sidebar, intro, gallery, Trip Highlights, Golf Courses, a
-Travel Itinerary accordion, What's Included / Not Included, Accommodations, Packages and, at the
-very bottom, the refund policy (the user's decision, 2026-12-12 — after briefly keeping it in a
-right-hand column as on the old page). Sections with no data are left out.
+too basic), in **two columns** since 2026-12-16 (the user's decision, all three sites): text on the
+left (intro, Trip Highlights, Golf Courses, a Travel Itinerary accordion, What's Included / Not
+Included, Packages), and on the right the refund policy with every photo under it (gallery, then
+Accommodations). Sections with no data are left out.
+
+- There is no sidebar. The "On This Page" links are a bar under the hero that sticks below the
+  fixed 100px header from `lg` up, without a refund policy link (also the user's decision). The
+  bar carries `data-sticky-subnav`; [components/site-header.tsx](components/site-header.tsx) looks
+  for it and turns the header white once it docks, as the header is otherwise transparent there.
+- Below `lg` it is one column: the column wrappers become `contents` and `order-*` sets the reading
+  order (gallery slider after the intro, refund policy last), so a new section needs an `order-*`.
 
 - Its fields come from migration `065`: `trips.overview_intro`, `trip_includes` and
   `trip_excludes` (`text[]`, each with `_ko`/`_de`) and the `trip_itinerary_days` table (title +
@@ -625,8 +632,8 @@ right-hand column as on the old page). Sections with no data are left out.
 - `TripDetailView` is a client component reading the `tripDetails` namespace, so `tripDetails` is
   in `clientNamespaces` ([lib/i18n/config.ts](lib/i18n/config.ts)) — without it every label on
   the page renders as its raw key.
-- **Size for German** (2026-12-12). The "On This Page" sidebar on both the trip and the event
-  page is `lg:w-[17rem] xl:w-72` so its longest label, "Rückerstattungsrichtlinie", fits on one
+- **Size for German** (2026-12-12). The "On This Page" sidebar on the event page
+  is `lg:w-[17rem] xl:w-72` so its longest label, "Rückerstattungsrichtlinie", fits on one
   line — don't narrow it. `hyphens-auto` can't be relied on: Chrome often has no German
   hyphenation dictionary, and `break-words` then cuts words mid-letter. The site footer is two
   columns on tablets and four from `lg`; at 768 px four columns pushed every German page sideways.
