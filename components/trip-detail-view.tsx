@@ -17,8 +17,8 @@ import { useTranslations } from '@/lib/i18n/provider'
 // Accommodations and Packages. Every section is optional — one with no data
 // is left out, along with its link. The refund policy has no link.
 //
-// From lg up the text is on the left, and the refund policy with every photo
-// under it on the right. Below lg the two columns dissolve (`contents`) and
+// From lg up the text is on the left, and every photo with the refund policy
+// under them on the right, below a strip of package prices. Below lg the two columns dissolve (`contents`) and
 // the sections are put in one reading order with `order-*`.
 //
 // Receives text already localized by the server page (app/trips/[slug]).
@@ -105,7 +105,7 @@ function SectionHeading({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The trip's refund policy, above the photos (last section on phones). */
+/** The trip's refund policy, below the photos (last section on phones). */
 function RefundPolicy({ title, text }: { title: string; text: string }) {
   return (
     <div>
@@ -118,6 +118,22 @@ function RefundPolicy({ title, text }: { title: string; text: string }) {
         {text}
       </p>
     </div>
+  )
+}
+
+/** "From $995" — the "From" only on trips that ask for it. */
+function PackagePrice({ price, from }: { price: number; from: string | null }) {
+  return (
+    <>
+      {from && (
+        <span className="mr-1 text-sm font-semibold text-[#735c38]/70">
+          {from}
+        </span>
+      )}
+      <span className="font-bold text-[#735c38]">
+        ${Number(price || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}
+      </span>
+    </>
   )
 }
 
@@ -268,6 +284,42 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
 
       <section className="bg-[#fffff8] py-10 sm:py-14 md:py-16">
         <div className="mx-auto flex max-w-3xl flex-col px-4 sm:px-6 lg:grid lg:max-w-7xl lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-10 lg:px-8 xl:gap-12">
+          {/* Prices at a glance, across the top of both columns; the Packages
+              section further down repeats them */}
+          {trip.packages.length > 0 && (
+            <div
+              className={`order-first mb-8 grid gap-4 lg:col-span-2 lg:mb-0 ${
+                trip.packages.length > 1 ? 'sm:grid-cols-2' : ''
+              }`}
+            >
+              {trip.packages.map((pkg) => (
+                <div
+                  key={pkg.id}
+                  className="flex items-center justify-between gap-4 border border-l-4 border-[#e5e5e5] border-l-[#495c48] bg-white px-4 py-4 sm:px-6"
+                >
+                  <div className="min-w-0" style={body}>
+                    <p className="text-sm font-bold uppercase tracking-wide text-[#735c38] hyphens-auto">
+                      {pkg.name}
+                    </p>
+                    <p className="mt-1 text-xl sm:text-2xl">
+                      <PackagePrice
+                        price={pkg.price}
+                        from={trip.showFromPrice ? t('from') : null}
+                      />
+                    </p>
+                  </div>
+                  <Link
+                    href={bookHref(pkg.id)}
+                    className="shrink-0 whitespace-nowrap bg-[#495c48] px-5 py-2.5 text-center text-sm font-semibold text-white transition-colors hover:bg-[#3a4a3b] sm:px-8 sm:py-3"
+                    style={body}
+                  >
+                    {t('inquireNow')}
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Left column — text */}
           <div className="contents lg:block">
             <div className="order-1">
@@ -452,14 +504,10 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
                           {pkg.name}
                         </p>
                         <p className="mt-2 text-base sm:text-lg" style={body}>
-                          {trip.showFromPrice && (
-                            <span className="mr-1 text-sm font-semibold text-[#735c38]/70">
-                              {t('from')}
-                            </span>
-                          )}
-                          <span className="font-bold text-[#735c38]">
-                            ${Number(pkg.price || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                          </span>
+                          <PackagePrice
+                            price={pkg.price}
+                            from={trip.showFromPrice ? t('from') : null}
+                          />
                         </p>
                       </div>
                       <Link
@@ -484,17 +532,8 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
             </div>
           </div>
 
-          {/* Right column — refund policy, then every photo */}
+          {/* Right column — every photo, then the refund policy */}
           <div className="contents lg:flex lg:flex-col lg:gap-12">
-            {trip.refundPolicy && (
-              <div
-                id="refund-policy"
-                className="order-6 mt-12 scroll-mt-28 lg:order-none lg:mt-0 lg:scroll-mt-44"
-              >
-                <RefundPolicy text={trip.refundPolicy} title={t('refundPolicy')} />
-              </div>
-            )}
-
             {trip.galleryImages.length > 0 && (
               <div className="order-2 mt-10 lg:order-none lg:mt-0">
                 <div className="lg:hidden">
@@ -533,6 +572,15 @@ export function TripDetailView({ trip }: { trip: TripDetailData }) {
                   loading="lazy"
                   className="mt-4 aspect-[16/10] w-full object-cover lg:aspect-[4/3]"
                 />
+              </div>
+            )}
+
+            {trip.refundPolicy && (
+              <div
+                id="refund-policy"
+                className="order-6 mt-12 scroll-mt-28 lg:order-none lg:mt-0 lg:scroll-mt-44"
+              >
+                <RefundPolicy text={trip.refundPolicy} title={t('refundPolicy')} />
               </div>
             )}
           </div>

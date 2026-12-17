@@ -603,8 +603,9 @@ server. Change fee tiers there and in the Terms copy together.
 tournament event page's layout (decided 2026-12-12, after feedback that the old overview looked
 too basic), in **two columns** since 2026-12-16 (the user's decision, all three sites): text on the
 left (intro, Trip Highlights, Golf Courses, a Travel Itinerary accordion, What's Included / Not
-Included, Packages), and on the right the refund policy with every photo under it (gallery, then
-Accommodations). Sections with no data are left out.
+Included, Packages), and on the right every photo (gallery, then Accommodations) with the refund
+policy under them. A strip across the top of both columns shows each package's name and price
+with its own Inquire Now; the Packages section repeats them. Sections with no data are left out.
 
 - There is no sidebar. The "On This Page" links are a bar under the hero that sticks below the
   fixed 100px header from `lg` up, without a refund policy link (also the user's decision). The
