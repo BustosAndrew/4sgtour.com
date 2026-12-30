@@ -158,13 +158,13 @@ export function SiteFooter() {
                     info@4sgtour.de
                   </a>
                   <a
-                    href="https://www.4sgtour.com"
+                    href="https://4sgtour.de"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="block hover:text-white"
                   >
                     <span className="text-white">{t('website')}: </span>
-                    4sgtour.com
+                    4sgtour.de
                   </a>
                 </div>
               </div>
@@ -221,13 +221,13 @@ export function SiteFooter() {
                     info@4sgtour.at
                   </a>
                   <a
-                    href="https://www.4sgtour.com"
+                    href="https://4sgtour.at"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="block hover:text-white"
                   >
                     <span className="text-white">{t('website')}: </span>
-                    4sgtour.com
+                    4sgtour.at
                   </a>
                 </div>
               </div>
