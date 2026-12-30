@@ -128,10 +128,11 @@ export default async function HomePage() {
               <div className="w-12 h-0.5 bg-[#735c38] mx-auto mb-6"></div>
               <Link
                 href="/destinations"
-                className="inline-flex items-center gap-1 text-[#22333b] font-semibold uppercase tracking-wider text-base hover:text-[#5d4a2d] transition-colors"
+                className="inline-block text-[#22333b] font-semibold uppercase tracking-wider text-base hover:text-[#5d4a2d] transition-colors"
                 style={{ fontFamily: 'var(--font-body)' }}
               >
-                {t('viewAll')} &gt;
+                {t('viewAll')}
+                <CtaChevron className="ml-1.5" />
               </Link>
             </div>
           </div>
@@ -232,15 +233,16 @@ export default async function HomePage() {
               <div className="w-12 h-0.5 bg-[#735c38] mx-auto mb-6"></div>
               <Link
                 href="/tournaments"
-                className="inline-flex items-center gap-1 text-[#22333b] font-semibold uppercase tracking-wider text-base hover:text-[#735c38] transition-colors"
+                className="inline-block text-[#22333b] font-semibold uppercase tracking-wider text-base hover:text-[#735c38] transition-colors"
                 style={{ fontFamily: 'var(--font-body)' }}
               >
-                {t('viewAll')} &gt;
+                {t('viewAll')}
+                <CtaChevron className="ml-1.5" />
               </Link>
             </div>
           </div>
 
-          {/* Tournament Carousel - bleeding to the right */}
+          {/* Tournament Carousel */}
           <TournamentsCarousel events={tournamentEvents} />
         </section>
 
